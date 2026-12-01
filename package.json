@@ -1,0 +1,13 @@
+{
+  "name": "statesync",
+  "version": "0.1.0",
+  "private": true,
+  "description": "StateSync — Never Lose Your Flow. Offline-first workspace with context recovery and sync.",
+  "scripts": {
+    "dev:frontend": "npm --prefix frontend run dev",
+    "dev:backend": "npm --prefix backend run dev",
+    "build:frontend": "npm --prefix frontend run build",
+    "start:backend": "npm --prefix backend run start",
+    "lint:frontend": "npm --prefix frontend run lint"
+  }
+}
