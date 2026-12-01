@@ -1,4 +1,5 @@
-import { Button } from "@/components/ui/button";
+import Link from "next/link";
+import { buttonVariants } from "@/components/ui/button";
 
 export default function HomePage() {
   return (
@@ -15,8 +16,18 @@ export default function HomePage() {
           interruptions, refreshes, and devices.
         </p>
         <div className="flex items-center justify-center gap-3">
-          <Button variant="default">Get Started</Button>
-          <Button variant="outline">Sign In</Button>
+          <Link
+            href="/signup"
+            className={buttonVariants({ variant: "default", size: "lg" })}
+          >
+            Get Started
+          </Link>
+          <Link
+            href="/login"
+            className={buttonVariants({ variant: "outline", size: "lg" })}
+          >
+            Sign In
+          </Link>
         </div>
       </div>
     </main>
