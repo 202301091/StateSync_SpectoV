@@ -23,6 +23,10 @@ npm-debug.log*
 yarn-debug.log*
 pnpm-debug.log*
 
+# Local test files (kept locally, not pushed to GitHub)
+backend/tests/
+tests/
+
 # OS & editor
 .DS_Store
 Thumbs.db

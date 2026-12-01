@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { AlertCircle, Loader2 } from "lucide-react";
+import { BrandLogo } from "@/components/BrandLogo";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -85,13 +86,8 @@ export function AuthForm({ mode = "login" }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-muted/30 px-4 py-12">
       <Card className="w-full max-w-md border-border bg-card shadow-sm">
-        <CardHeader className="space-y-1">
-          <Link
-            href="/"
-            className="text-xs font-medium tracking-wide text-muted-foreground uppercase hover:text-foreground"
-          >
-            StateSync
-          </Link>
+        <CardHeader className="space-y-2">
+          <BrandLogo href="/" size="sm" />
           <CardTitle className="text-2xl font-semibold">
             {isSignup ? "Create your account" : "Welcome back"}
           </CardTitle>

@@ -1,0 +1,28 @@
+import { Router } from "express";
+import {
+  createWorkspaceController,
+  deleteWorkspaceController,
+  getWorkspaceController,
+  listWorkspacesController,
+  openWorkspaceController,
+  updateWorkspaceController,
+} from "../controllers/workspace.controller.js";
+import { requireAuth } from "../middleware/auth.middleware.js";
+import { validateBody } from "../middleware/validate.middleware.js";
+import {
+  createWorkspaceBodySchema,
+  updateWorkspaceBodySchema,
+} from "../validators/workspace.validator.js";
+
+const router = Router();
+
+router.use(requireAuth);
+
+router.get("/", listWorkspacesController);
+router.post("/", validateBody(createWorkspaceBodySchema), createWorkspaceController);
+router.get("/:id", getWorkspaceController);
+router.patch("/:id", validateBody(updateWorkspaceBodySchema), updateWorkspaceController);
+router.delete("/:id", deleteWorkspaceController);
+router.post("/:id/open", openWorkspaceController);
+
+export default router;
