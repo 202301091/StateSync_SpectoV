@@ -32,3 +32,5 @@ tests/
 Thumbs.db
 .vscode/
 .idea/
+
+.early.coverage

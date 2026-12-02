@@ -28,6 +28,15 @@ export default function HomePage() {
 
       <main className="mx-auto max-w-6xl px-6 py-12 sm:py-16">
         <div className="mx-auto max-w-2xl space-y-5 text-center">
+          <Image
+            src="/banner.png"
+            alt="StateSync offline-first workspace preview across desktop and mobile"
+            width={1600}
+            height={800}
+            className="h-auto w-full object-cover rounded-lg"
+            priority
+          />
+
           <div className="inline-flex items-center rounded-full border border-border bg-muted px-3 py-1 text-xs font-medium text-muted-foreground">
             Offline-First Workspace &amp; Context Recovery
           </div>
@@ -55,14 +64,6 @@ export default function HomePage() {
         </div>
 
         <div className="mt-10 overflow-hidden rounded-xl border border-border bg-card shadow-md">
-          <Image
-            src="/banner.png"
-            alt="StateSync offline-first workspace preview across desktop and mobile"
-            width={1600}
-            height={800}
-            className="h-auto w-full object-cover"
-            priority
-          />
         </div>
       </main>
     </div>

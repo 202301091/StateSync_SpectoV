@@ -89,6 +89,7 @@ function DashboardContent() {
       router.push(`/workspaces/${workspace.id}`);
     } catch {
       setActionError(`Could not open "${workspace.name}". Please try again.`);
+    } finally {
       setOpeningId(null);
     }
   }
