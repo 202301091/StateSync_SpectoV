@@ -1,15 +1,29 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { AlertCircle, CheckSquare, Loader2, Plus, RefreshCw } from "lucide-react";
+import {
+  AlertCircle,
+  CheckSquare,
+  FilterX,
+  Loader2,
+  Plus,
+  RefreshCw,
+} from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { KanbanBoard } from "@/features/tasks/components/KanbanBoard";
 import { TaskDetailPanel } from "@/features/tasks/components/TaskDetailPanel";
 import { TaskFormDialog } from "@/features/tasks/components/TaskFormDialog";
+import { TaskToolbar } from "@/features/tasks/components/TaskToolbar";
+import {
+  DEFAULT_TASK_FILTERS,
+  filterAndSortTasks,
+} from "@/features/tasks/task.filters";
+import { useTaskFilterStore } from "@/store/taskFilterStore";
 import { useTaskStore } from "@/store/taskStore";
 
 /**
- * Full Tasks tab view combining Kanban board, create dialog, and task detail drawer.
+ * Full Tasks tab view combining toolbar filters, Kanban board, create dialog,
+ * and task detail drawer.
  */
 export function TasksView({ workspaceId }) {
   const tasks = useTaskStore((state) => state.tasks);
@@ -24,6 +38,18 @@ export function TasksView({ workspaceId }) {
   const deleteTask = useTaskStore((state) => state.deleteTask);
   const selectTask = useTaskStore((state) => state.selectTask);
 
+  const savedFilters = useTaskFilterStore(
+    (state) => state.filtersByWorkspace[workspaceId]
+  );
+  const setWorkspaceFilter = useTaskFilterStore(
+    (state) => state.setWorkspaceFilter
+  );
+  const resetWorkspaceFilters = useTaskFilterStore(
+    (state) => state.resetWorkspaceFilters
+  );
+
+  const filters = savedFilters || DEFAULT_TASK_FILTERS;
+
   const [createOpen, setCreateOpen] = useState(false);
   const [defaultStatus, setDefaultStatus] = useState("todo");
 
@@ -32,6 +58,11 @@ export function TasksView({ workspaceId }) {
       fetchTasks(workspaceId);
     }
   }, [workspaceId, fetchTasks]);
+
+  const visibleTasks = useMemo(
+    () => filterAndSortTasks(tasks, filters),
+    [tasks, filters]
+  );
 
   const selectedTask = useMemo(
     () => tasks.find((task) => task.id === selectedTaskId) || null,
@@ -62,6 +93,16 @@ export function TasksView({ workspaceId }) {
           New Task
         </Button>
       </div>
+
+      {tasks.length > 0 ? (
+        <TaskToolbar
+          filters={filters}
+          totalCount={tasks.length}
+          visibleCount={visibleTasks.length}
+          onChangeFilter={(patch) => setWorkspaceFilter(workspaceId, patch)}
+          onResetFilters={() => resetWorkspaceFilters(workspaceId)}
+        />
+      ) : null}
 
       {error ? (
         <div
@@ -110,9 +151,28 @@ export function TasksView({ workspaceId }) {
             Create first task
           </Button>
         </div>
+      ) : visibleTasks.length === 0 ? (
+        <div className="flex min-h-56 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-10 text-center">
+          <div className="mb-3 rounded-full bg-muted p-3 text-muted-foreground">
+            <FilterX className="h-6 w-6" />
+          </div>
+          <h4 className="text-sm font-semibold">No matching tasks</h4>
+          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+            Try adjusting your search query or status/priority filters.
+          </p>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            className="mt-4"
+            onClick={() => resetWorkspaceFilters(workspaceId)}
+          >
+            Clear filters
+          </Button>
+        </div>
       ) : (
         <KanbanBoard
-          tasks={tasks}
+          tasks={visibleTasks}
           selectedTaskId={selectedTaskId}
           movingTaskId={movingTaskId}
           onSelectTask={selectTask}

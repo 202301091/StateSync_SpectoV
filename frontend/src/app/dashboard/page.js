@@ -17,7 +17,10 @@ import { DeleteWorkspaceDialog } from "@/features/workspaces/components/DeleteWo
 import { WorkspaceCard } from "@/features/workspaces/components/WorkspaceCard";
 import { WorkspaceFormDialog } from "@/features/workspaces/components/WorkspaceFormDialog";
 import { useAuthStore } from "@/store/authStore";
+import { useTaskFilterStore } from "@/store/taskFilterStore";
+import { useTaskStore } from "@/store/taskStore";
 import { useWorkspaceStore } from "@/store/workspaceStore";
+import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
 
 function DashboardContent() {
   const router = useRouter();
@@ -33,6 +36,13 @@ function DashboardContent() {
   const deleteWorkspace = useWorkspaceStore((state) => state.deleteWorkspace);
   const openWorkspace = useWorkspaceStore((state) => state.openWorkspace);
   const resetWorkspaces = useWorkspaceStore((state) => state.resetWorkspaces);
+  const resetTasks = useTaskStore((state) => state.resetTasks);
+  const clearAllTaskFilters = useTaskFilterStore(
+    (state) => state.clearAllTaskFilters
+  );
+  const resetWorkspaceUi = useWorkspaceUiStore(
+    (state) => state.resetWorkspaceUi
+  );
 
   const [isLoggingOut, setIsLoggingOut] = useState(false);
   const [formOpen, setFormOpen] = useState(false);
@@ -57,6 +67,9 @@ function DashboardContent() {
     try {
       await logout();
       resetWorkspaces();
+      resetTasks();
+      clearAllTaskFilters();
+      resetWorkspaceUi();
       router.replace("/login");
     } finally {
       setIsLoggingOut(false);

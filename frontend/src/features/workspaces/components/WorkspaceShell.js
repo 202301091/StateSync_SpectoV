@@ -9,6 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkspaceSidebar } from "@/features/workspaces/components/WorkspaceSidebar";
 import { WorkspaceTabs } from "@/features/workspaces/components/WorkspaceTabs";
 import { useAuthStore } from "@/store/authStore";
+import { useTaskFilterStore } from "@/store/taskFilterStore";
 import { useTaskStore } from "@/store/taskStore";
 import { useWorkspaceStore } from "@/store/workspaceStore";
 import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
@@ -28,6 +29,9 @@ export function WorkspaceShell({
   const logout = useAuthStore((state) => state.logout);
   const resetWorkspaces = useWorkspaceStore((state) => state.resetWorkspaces);
   const resetTasks = useTaskStore((state) => state.resetTasks);
+  const clearAllTaskFilters = useTaskFilterStore(
+    (state) => state.clearAllTaskFilters
+  );
   const setMobileSidebarOpen = useWorkspaceUiStore(
     (state) => state.setMobileSidebarOpen
   );
@@ -42,6 +46,7 @@ export function WorkspaceShell({
       await logout();
       resetWorkspaces();
       resetTasks();
+      clearAllTaskFilters();
       resetWorkspaceUi();
       router.replace("/login");
     } finally {
