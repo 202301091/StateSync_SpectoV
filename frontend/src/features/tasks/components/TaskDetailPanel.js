@@ -9,6 +9,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getApiErrorMessage } from "@/lib/api";
+import { useTaskStore } from "@/store/taskStore";
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -27,11 +28,14 @@ export function TaskDetailPanel({
   const [serverError, setServerError] = useState("");
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const setTaskDraftState = useTaskStore((state) => state.setTaskDraftState);
+  const clearTaskDraftState = useTaskStore((state) => state.clearTaskDraftState);
 
   const {
     register,
     handleSubmit,
     reset,
+    getValues,
     formState: { errors, isSubmitting, isDirty },
   } = useForm({
     resolver: zodResolver(taskSchema),
@@ -56,9 +60,33 @@ export function TaskDetailPanel({
 
   if (!task) return null;
 
+  function handleFormChange() {
+    const values = getValues();
+    const changed =
+      values.title !== task.title ||
+      (values.description || "") !== (task.description || "") ||
+      values.status !== task.status ||
+      values.priority !== task.priority;
+
+    if (changed) {
+      setTaskDraftState({
+        isEditingTask: true,
+        unsavedTaskDraft: {
+          mode: "edit",
+          taskId: task.id,
+          values,
+          isDirty: true,
+        },
+      });
+    } else {
+      clearTaskDraftState();
+    }
+  }
+
   function handleClose() {
     setServerError("");
     setConfirmingDelete(false);
+    clearTaskDraftState();
     onClose();
   }
 
@@ -67,6 +95,7 @@ export function TaskDetailPanel({
     try {
       await onUpdateTask(task.id, values);
       reset(values);
+      clearTaskDraftState();
     } catch (error) {
       setServerError(getApiErrorMessage(error, "Could not update task."));
     }
@@ -119,6 +148,7 @@ export function TaskDetailPanel({
 
         <form
           onSubmit={handleSubmit(onSubmit)}
+          onChange={handleFormChange}
           className="flex flex-1 flex-col justify-between overflow-y-auto p-5"
           noValidate
         >

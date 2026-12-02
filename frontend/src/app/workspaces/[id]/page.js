@@ -21,6 +21,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
+import { NotesView } from "@/features/notes/components/NotesView";
 import { TasksView } from "@/features/tasks/components/TasksView";
 import { WorkspaceShell } from "@/features/workspaces/components/WorkspaceShell";
 import { useWorkspaceStore } from "@/store/workspaceStore";
@@ -58,6 +59,9 @@ function WorkspaceDetailContent() {
 
   const activeTab = useWorkspaceUiStore((state) => state.activeTab);
   const setActiveTab = useWorkspaceUiStore((state) => state.setActiveTab);
+  const setWorkspaceNavigation = useWorkspaceUiStore(
+    (state) => state.setWorkspaceNavigation
+  );
 
   useEffect(() => {
     if (workspaceId) {
@@ -73,15 +77,28 @@ function WorkspaceDetailContent() {
 
   useEffect(() => {
     const queryTab = searchParams.get("tab");
-    if (queryTab && WORKSPACE_TABS.includes(queryTab)) {
-      setActiveTab(queryTab);
+    const resolvedTab =
+      queryTab && WORKSPACE_TABS.includes(queryTab) ? queryTab : activeTab;
+
+    if (workspaceId) {
+      setWorkspaceNavigation({
+        workspaceId,
+        currentRoute: `/workspaces/${workspaceId}?tab=${resolvedTab}`,
+        activeTab: queryTab && WORKSPACE_TABS.includes(queryTab) ? queryTab : undefined,
+      });
     }
-  }, [searchParams, setActiveTab]);
+  }, [workspaceId, searchParams, activeTab, setWorkspaceNavigation]);
 
   function handleSelectTab(nextTab) {
     setActiveTab(nextTab);
     if (workspaceId) {
-      router.replace(`/workspaces/${workspaceId}?tab=${nextTab}`, {
+      const nextRoute = `/workspaces/${workspaceId}?tab=${nextTab}`;
+      setWorkspaceNavigation({
+        workspaceId,
+        currentRoute: nextRoute,
+        activeTab: nextTab,
+      });
+      router.replace(nextRoute, {
         scroll: false,
       });
     }
@@ -221,15 +238,7 @@ function WorkspaceDetailContent() {
       ) : null}
 
       {activeTab === "notes" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Notes &amp; Drafts</CardTitle>
-            <CardDescription>
-              Debounced workspace notes and draft autosave for{" "}
-              {activeWorkspace.name} will be implemented in Feature 6 (Day 3).
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <NotesView workspaceId={activeWorkspace.id} />
       ) : null}
     </WorkspaceShell>
   );

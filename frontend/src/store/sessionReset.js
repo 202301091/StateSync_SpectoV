@@ -1,0 +1,16 @@
+import { useNoteStore } from "@/store/noteStore";
+import { useTaskFilterStore } from "@/store/taskFilterStore";
+import { useTaskStore } from "@/store/taskStore";
+import { useWorkspaceStore } from "@/store/workspaceStore";
+import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
+
+/**
+ * Reset all user-scoped feature stores on logout or session expiry.
+ */
+export function resetFeatureStores() {
+  useWorkspaceStore.getState().resetWorkspaces();
+  useTaskStore.getState().resetTasks();
+  useTaskFilterStore.getState().clearAllTaskFilters();
+  useNoteStore.getState().resetNotes();
+  useWorkspaceUiStore.getState().resetWorkspaceUi();
+}

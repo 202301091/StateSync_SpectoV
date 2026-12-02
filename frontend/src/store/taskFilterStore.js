@@ -1,6 +1,9 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
-import { DEFAULT_TASK_FILTERS } from "@/features/tasks/task.filters";
+import {
+  DEFAULT_TASK_FILTERS,
+  normalizeTaskFilters,
+} from "@/features/tasks/task.filters";
 
 const noopStorage = {
   getItem: () => null,
@@ -20,12 +23,13 @@ export const useTaskFilterStore = create(
       setWorkspaceFilter: (workspaceId, patch) => {
         if (!workspaceId) return;
         set((state) => {
-          const current =
-            state.filtersByWorkspace[workspaceId] || DEFAULT_TASK_FILTERS;
+          const current = normalizeTaskFilters(
+            state.filtersByWorkspace[workspaceId] || DEFAULT_TASK_FILTERS
+          );
           return {
             filtersByWorkspace: {
               ...state.filtersByWorkspace,
-              [workspaceId]: { ...current, ...patch },
+              [workspaceId]: normalizeTaskFilters({ ...current, ...patch }),
             },
           };
         });

@@ -17,9 +17,11 @@ import { TaskToolbar } from "@/features/tasks/components/TaskToolbar";
 import {
   DEFAULT_TASK_FILTERS,
   filterAndSortTasks,
+  normalizeTaskFilters,
 } from "@/features/tasks/task.filters";
 import { useTaskFilterStore } from "@/store/taskFilterStore";
 import { useTaskStore } from "@/store/taskStore";
+import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
 
 /**
  * Full Tasks tab view combining toolbar filters, Kanban board, create dialog,
@@ -37,6 +39,7 @@ export function TasksView({ workspaceId }) {
   const moveTaskStatus = useTaskStore((state) => state.moveTaskStatus);
   const deleteTask = useTaskStore((state) => state.deleteTask);
   const selectTask = useTaskStore((state) => state.selectTask);
+  const setUiPanel = useWorkspaceUiStore((state) => state.setUiPanel);
 
   const savedFilters = useTaskFilterStore(
     (state) => state.filtersByWorkspace[workspaceId]
@@ -48,7 +51,10 @@ export function TasksView({ workspaceId }) {
     (state) => state.resetWorkspaceFilters
   );
 
-  const filters = savedFilters || DEFAULT_TASK_FILTERS;
+  const filters = useMemo(
+    () => normalizeTaskFilters(savedFilters || DEFAULT_TASK_FILTERS),
+    [savedFilters]
+  );
 
   const [createOpen, setCreateOpen] = useState(false);
   const [defaultStatus, setDefaultStatus] = useState("todo");
@@ -68,6 +74,25 @@ export function TasksView({ workspaceId }) {
     () => tasks.find((task) => task.id === selectedTaskId) || null,
     [tasks, selectedTaskId]
   );
+
+  useEffect(() => {
+    if (selectedTask) {
+      setUiPanel({
+        activePanel: "task-detail",
+        selectedComponentId: "task-detail-panel",
+      });
+    } else if (createOpen) {
+      setUiPanel({
+        activePanel: "task-create",
+        selectedComponentId: "task-create-dialog",
+      });
+    } else {
+      setUiPanel({
+        activePanel: null,
+        selectedComponentId: "kanban-board",
+      });
+    }
+  }, [selectedTask, createOpen, setUiPanel]);
 
   function handleAddInStatus(status) {
     setDefaultStatus(status);

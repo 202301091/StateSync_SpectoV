@@ -2,15 +2,25 @@ export const DEFAULT_TASK_FILTERS = {
   searchQuery: "",
   statusFilter: "all",
   priorityFilter: "all",
-  sortBy: "updated_desc",
+  sortBy: "updatedAt",
+  sortDirection: "desc",
 };
 
-export const TASK_SORT_OPTIONS = [
-  { value: "updated_desc", label: "Recently updated" },
-  { value: "created_desc", label: "Newest created" },
-  { value: "priority_desc", label: "Highest priority" },
-  { value: "title_asc", label: "Title (A-Z)" },
+export const TASK_SORT_FIELDS = [
+  { value: "updatedAt", label: "Updated" },
+  { value: "createdAt", label: "Created" },
+  { value: "priority", label: "Priority" },
+  { value: "title", label: "Title" },
 ];
+
+const LEGACY_SORT_MAP = {
+  updated_desc: { sortBy: "updatedAt", sortDirection: "desc" },
+  created_desc: { sortBy: "createdAt", sortDirection: "desc" },
+  priority_desc: { sortBy: "priority", sortDirection: "desc" },
+  title_asc: { sortBy: "title", sortDirection: "asc" },
+};
+
+const VALID_SORT_FIELDS = new Set(TASK_SORT_FIELDS.map((f) => f.value));
 
 const PRIORITY_WEIGHT = {
   high: 3,
@@ -19,14 +29,34 @@ const PRIORITY_WEIGHT = {
 };
 
 /**
+ * Normalize filter/sort preferences and migrate legacy combined sort keys.
+ */
+export function normalizeTaskFilters(raw = {}) {
+  const merged = { ...DEFAULT_TASK_FILTERS, ...(raw || {}) };
+
+  if (LEGACY_SORT_MAP[merged.sortBy]) {
+    const mapped = LEGACY_SORT_MAP[merged.sortBy];
+    merged.sortBy = mapped.sortBy;
+    merged.sortDirection = raw?.sortDirection || mapped.sortDirection;
+  } else if (!VALID_SORT_FIELDS.has(merged.sortBy)) {
+    merged.sortBy = DEFAULT_TASK_FILTERS.sortBy;
+  }
+
+  merged.sortDirection = merged.sortDirection === "asc" ? "asc" : "desc";
+  return merged;
+}
+
+/**
  * Return true when any search query, filter, or non-default sort is active.
  */
 export function hasActiveTaskFilters(filters = DEFAULT_TASK_FILTERS) {
+  const normalized = normalizeTaskFilters(filters);
   return (
-    Boolean(filters.searchQuery?.trim()) ||
-    filters.statusFilter !== "all" ||
-    filters.priorityFilter !== "all" ||
-    filters.sortBy !== DEFAULT_TASK_FILTERS.sortBy
+    Boolean(normalized.searchQuery?.trim()) ||
+    normalized.statusFilter !== "all" ||
+    normalized.priorityFilter !== "all" ||
+    normalized.sortBy !== DEFAULT_TASK_FILTERS.sortBy ||
+    normalized.sortDirection !== DEFAULT_TASK_FILTERS.sortDirection
   );
 }
 
@@ -34,10 +64,11 @@ export function hasActiveTaskFilters(filters = DEFAULT_TASK_FILTERS) {
  * Filter and sort workspace tasks without mutating the source array.
  */
 export function filterAndSortTasks(tasks = [], filters = DEFAULT_TASK_FILTERS) {
-  const query = (filters.searchQuery || "").trim().toLowerCase();
-  const statusFilter = filters.statusFilter || "all";
-  const priorityFilter = filters.priorityFilter || "all";
-  const sortBy = filters.sortBy || DEFAULT_TASK_FILTERS.sortBy;
+  const normalized = normalizeTaskFilters(filters);
+  const query = (normalized.searchQuery || "").trim().toLowerCase();
+  const statusFilter = normalized.statusFilter || "all";
+  const priorityFilter = normalized.priorityFilter || "all";
+  const directionFactor = normalized.sortDirection === "asc" ? 1 : -1;
 
   const filtered = tasks.filter((task) => {
     if (statusFilter !== "all" && task.status !== statusFilter) {
@@ -57,23 +88,24 @@ export function filterAndSortTasks(tasks = [], filters = DEFAULT_TASK_FILTERS) {
   });
 
   return [...filtered].sort((a, b) => {
-    if (sortBy === "priority_desc") {
-      const diff =
-        (PRIORITY_WEIGHT[b.priority] || 0) - (PRIORITY_WEIGHT[a.priority] || 0);
-      if (diff !== 0) return diff;
-      return new Date(b.updatedAt) - new Date(a.updatedAt);
-    }
+    let comparison = 0;
 
-    if (sortBy === "title_asc") {
-      return (a.title || "").localeCompare(b.title || "", undefined, {
+    if (normalized.sortBy === "priority") {
+      comparison =
+        (PRIORITY_WEIGHT[a.priority] || 0) - (PRIORITY_WEIGHT[b.priority] || 0);
+      if (comparison === 0) {
+        return new Date(b.updatedAt) - new Date(a.updatedAt);
+      }
+    } else if (normalized.sortBy === "title") {
+      comparison = (a.title || "").localeCompare(b.title || "", undefined, {
         sensitivity: "base",
       });
+    } else if (normalized.sortBy === "createdAt") {
+      comparison = new Date(a.createdAt) - new Date(b.createdAt);
+    } else {
+      comparison = new Date(a.updatedAt) - new Date(b.updatedAt);
     }
 
-    if (sortBy === "created_desc") {
-      return new Date(b.createdAt) - new Date(a.createdAt);
-    }
-
-    return new Date(b.updatedAt) - new Date(a.updatedAt);
+    return comparison * directionFactor;
   });
 }

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ArrowLeft, LogOut, Menu } from "lucide-react";
@@ -9,9 +9,7 @@ import { Button, buttonVariants } from "@/components/ui/button";
 import { WorkspaceSidebar } from "@/features/workspaces/components/WorkspaceSidebar";
 import { WorkspaceTabs } from "@/features/workspaces/components/WorkspaceTabs";
 import { useAuthStore } from "@/store/authStore";
-import { useTaskFilterStore } from "@/store/taskFilterStore";
-import { useTaskStore } from "@/store/taskStore";
-import { useWorkspaceStore } from "@/store/workspaceStore";
+import { resetFeatureStores } from "@/store/sessionReset";
 import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
 
 /**
@@ -27,27 +25,36 @@ export function WorkspaceShell({
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
   const logout = useAuthStore((state) => state.logout);
-  const resetWorkspaces = useWorkspaceStore((state) => state.resetWorkspaces);
-  const resetTasks = useTaskStore((state) => state.resetTasks);
-  const clearAllTaskFilters = useTaskFilterStore(
-    (state) => state.clearAllTaskFilters
-  );
   const setMobileSidebarOpen = useWorkspaceUiStore(
     (state) => state.setMobileSidebarOpen
   );
-  const resetWorkspaceUi = useWorkspaceUiStore(
-    (state) => state.resetWorkspaceUi
+  const setScrollPosition = useWorkspaceUiStore(
+    (state) => state.setScrollPosition
   );
   const [isLoggingOut, setIsLoggingOut] = useState(false);
+
+  useEffect(() => {
+    let timeoutId = null;
+    function handleScroll() {
+      if (timeoutId) return;
+      timeoutId = setTimeout(() => {
+        timeoutId = null;
+        setScrollPosition(window.scrollY);
+      }, 150);
+    }
+
+    window.addEventListener("scroll", handleScroll, { passive: true });
+    return () => {
+      window.removeEventListener("scroll", handleScroll);
+      if (timeoutId) clearTimeout(timeoutId);
+    };
+  }, [setScrollPosition]);
 
   async function handleLogout() {
     setIsLoggingOut(true);
     try {
       await logout();
-      resetWorkspaces();
-      resetTasks();
-      clearAllTaskFilters();
-      resetWorkspaceUi();
+      resetFeatureStores();
       router.replace("/login");
     } finally {
       setIsLoggingOut(false);

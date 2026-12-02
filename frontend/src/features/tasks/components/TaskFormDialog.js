@@ -17,6 +17,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getApiErrorMessage } from "@/lib/api";
+import { useTaskStore } from "@/store/taskStore";
 import {
   TASK_PRIORITIES,
   TASK_STATUSES,
@@ -33,11 +34,14 @@ export function TaskFormDialog({
   onCreateTask,
 }) {
   const [serverError, setServerError] = useState("");
+  const setTaskDraftState = useTaskStore((state) => state.setTaskDraftState);
+  const clearTaskDraftState = useTaskStore((state) => state.clearTaskDraftState);
 
   const {
     register,
     handleSubmit,
     reset,
+    getValues,
     formState: { errors, isSubmitting },
   } = useForm({
     resolver: zodResolver(taskSchema),
@@ -60,8 +64,31 @@ export function TaskFormDialog({
     }
   }, [open, defaultStatus, reset]);
 
+  function handleFormChange() {
+    const values = getValues();
+    const hasContent = Boolean(
+      values.title?.trim() || values.description?.trim()
+    );
+    if (hasContent) {
+      setTaskDraftState({
+        isEditingTask: true,
+        unsavedTaskDraft: {
+          mode: "create",
+          taskId: null,
+          values,
+          isDirty: true,
+        },
+      });
+    } else {
+      clearTaskDraftState();
+    }
+  }
+
   function handleDialogOpenChange(nextOpen) {
     setServerError("");
+    if (!nextOpen) {
+      clearTaskDraftState();
+    }
     onOpenChange(nextOpen);
   }
 
@@ -69,6 +96,7 @@ export function TaskFormDialog({
     setServerError("");
     try {
       await onCreateTask(values);
+      clearTaskDraftState();
       onOpenChange(false);
     } catch (error) {
       setServerError(getApiErrorMessage(error, "Could not create task."));
@@ -85,7 +113,12 @@ export function TaskFormDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <form onSubmit={handleSubmit(onSubmit)} className="mt-4 space-y-4" noValidate>
+        <form
+          onSubmit={handleSubmit(onSubmit)}
+          onChange={handleFormChange}
+          className="mt-4 space-y-4"
+          noValidate
+        >
           {serverError ? (
             <div
               role="alert"

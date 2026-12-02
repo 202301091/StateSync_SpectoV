@@ -1,6 +1,7 @@
 "use client";
 
-import { RotateCcw, Search, X } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ArrowDown, ArrowUp, RotateCcw, Search, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import {
@@ -9,11 +10,13 @@ import {
 } from "@/features/tasks/task.schema";
 import {
   hasActiveTaskFilters,
-  TASK_SORT_OPTIONS,
+  TASK_SORT_FIELDS,
 } from "@/features/tasks/task.filters";
 
+const SEARCH_DEBOUNCE_MS = 200;
+
 /**
- * Search, status/priority filter, and sort controls for the workspace task board.
+ * Search (debounced), status/priority filter, and sort controls for workspace tasks.
  */
 export function TaskToolbar({
   filters,
@@ -22,7 +25,34 @@ export function TaskToolbar({
   onChangeFilter,
   onResetFilters,
 }) {
+  const externalQuery = filters.searchQuery || "";
+  const [searchDraft, setSearchDraft] = useState(externalQuery);
+  const [prevExternalQuery, setPrevExternalQuery] = useState(externalQuery);
   const isFiltered = hasActiveTaskFilters(filters);
+
+  if (externalQuery !== prevExternalQuery) {
+    setPrevExternalQuery(externalQuery);
+    setSearchDraft(externalQuery);
+  }
+
+  useEffect(() => {
+    if (searchDraft === externalQuery) return undefined;
+    const timer = setTimeout(() => {
+      onChangeFilter({ searchQuery: searchDraft });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => clearTimeout(timer);
+  }, [searchDraft, externalQuery, onChangeFilter]);
+
+  function handleClearSearch() {
+    setSearchDraft("");
+    onChangeFilter({ searchQuery: "" });
+  }
+
+  function handleToggleSortDirection() {
+    onChangeFilter({
+      sortDirection: filters.sortDirection === "asc" ? "desc" : "asc",
+    });
+  }
 
   return (
     <div className="space-y-2 rounded-xl border border-border bg-card p-3">
@@ -33,15 +63,15 @@ export function TaskToolbar({
             type="search"
             aria-label="Search tasks"
             placeholder="Search tasks by title or description..."
-            value={filters.searchQuery}
-            onChange={(e) => onChangeFilter({ searchQuery: e.target.value })}
+            value={searchDraft}
+            onChange={(e) => setSearchDraft(e.target.value)}
             className="pr-8 pl-8"
           />
-          {filters.searchQuery ? (
+          {searchDraft ? (
             <button
               type="button"
               aria-label="Clear search query"
-              onClick={() => onChangeFilter({ searchQuery: "" })}
+              onClick={handleClearSearch}
               className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-0.5 text-muted-foreground hover:text-foreground"
             >
               <X className="h-3.5 w-3.5" />
@@ -78,18 +108,41 @@ export function TaskToolbar({
             ))}
           </select>
 
-          <select
-            aria-label="Sort tasks"
-            value={filters.sortBy}
-            onChange={(e) => onChangeFilter({ sortBy: e.target.value })}
-            className="h-8 rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
-          >
-            {TASK_SORT_OPTIONS.map((option) => (
-              <option key={option.value} value={option.value}>
-                Sort: {option.label}
-              </option>
-            ))}
-          </select>
+          <div className="flex items-center gap-1.5">
+            <select
+              aria-label="Sort field"
+              value={filters.sortBy}
+              onChange={(e) => onChangeFilter({ sortBy: e.target.value })}
+              className="h-8 flex-1 rounded-lg border border-input bg-background px-2.5 text-xs outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50"
+            >
+              {TASK_SORT_FIELDS.map((option) => (
+                <option key={option.value} value={option.value}>
+                  Sort: {option.label}
+                </option>
+              ))}
+            </select>
+
+            <Button
+              type="button"
+              variant="outline"
+              size="icon-sm"
+              aria-label={
+                filters.sortDirection === "asc"
+                  ? "Sort ascending (click for descending)"
+                  : "Sort descending (click for ascending)"
+              }
+              title={
+                filters.sortDirection === "asc" ? "Ascending" : "Descending"
+              }
+              onClick={handleToggleSortDirection}
+            >
+              {filters.sortDirection === "asc" ? (
+                <ArrowUp className="h-3.5 w-3.5" />
+              ) : (
+                <ArrowDown className="h-3.5 w-3.5" />
+              )}
+            </Button>
+          </div>
         </div>
       </div>
 
@@ -105,7 +158,10 @@ export function TaskToolbar({
             type="button"
             variant="ghost"
             size="xs"
-            onClick={onResetFilters}
+            onClick={() => {
+              setSearchDraft("");
+              onResetFilters();
+            }}
           >
             <RotateCcw className="mr-1 h-3 w-3" />
             Clear filters

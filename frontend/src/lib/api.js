@@ -8,6 +8,34 @@ export const api = axios.create({
   },
 });
 
+let onUnauthorized = null;
+
+/**
+ * Register a callback invoked when a protected API request returns 401.
+ */
+export function registerUnauthorizedHandler(handler) {
+  onUnauthorized = handler;
+}
+
+const AUTH_PUBLIC_PATHS = ["/auth/login", "/auth/signup", "/auth/me", "/auth/logout"];
+
+api.interceptors.response.use(
+  (response) => response,
+  (error) => {
+    const status = error?.response?.status;
+    const requestUrl = error?.config?.url || "";
+    const isAuthEndpoint = AUTH_PUBLIC_PATHS.some((path) =>
+      requestUrl.includes(path)
+    );
+
+    if (status === 401 && !isAuthEndpoint && typeof onUnauthorized === "function") {
+      onUnauthorized();
+    }
+
+    return Promise.reject(error);
+  }
+);
+
 /**
  * Extract a user-friendly error message from an Axios error or fallback.
  */

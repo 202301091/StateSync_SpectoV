@@ -1,4 +1,3 @@
-import { findWorkspaceByIdForUser } from "../repositories/workspace.repository.js";
 import {
   createTask,
   deleteTaskByIdForUser,
@@ -6,7 +5,10 @@ import {
   updateTaskByIdForUser,
 } from "../repositories/task.repository.js";
 import { ApiError } from "../utils/ApiError.js";
-import { uuidSchema } from "../validators/task.validator.js";
+import {
+  assertValidUuid,
+  assertWorkspaceOwnership,
+} from "../utils/ownership.js";
 
 function toTaskDto(row) {
   return {
@@ -20,20 +22,6 @@ function toTaskDto(row) {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };
-}
-
-function assertValidUuid(value, label) {
-  if (!uuidSchema.safeParse(value).success) {
-    throw new ApiError(400, `Invalid ${label}.`);
-  }
-}
-
-async function assertWorkspaceOwnership(workspaceId, userId) {
-  assertValidUuid(workspaceId, "workspace ID");
-  const workspace = await findWorkspaceByIdForUser(workspaceId, userId);
-  if (!workspace) {
-    throw new ApiError(404, "Workspace not found.");
-  }
 }
 
 export async function listWorkspaceTasks(workspaceId, userId) {

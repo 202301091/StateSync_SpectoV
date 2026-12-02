@@ -3,11 +3,13 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
+import { registerUnauthorizedHandler } from "@/lib/api";
 import { useAuthStore } from "@/store/authStore";
+import { resetFeatureStores } from "@/store/sessionReset";
 
 /**
- * Protects client pages by verifying the active session via /api/auth/me.
- * Redirects unauthenticated users to /login.
+ * Protects client pages by verifying the active session via /api/v1/auth/me.
+ * Also clears client state and redirects to /login if a protected request returns 401.
  */
 export function AuthGuard({ children }) {
   const router = useRouter();
@@ -15,6 +17,16 @@ export function AuthGuard({ children }) {
   const hasCheckedAuth = useAuthStore((state) => state.hasCheckedAuth);
   const isCheckingAuth = useAuthStore((state) => state.isCheckingAuth);
   const fetchCurrentUser = useAuthStore((state) => state.fetchCurrentUser);
+  const clearUser = useAuthStore((state) => state.clearUser);
+
+  useEffect(() => {
+    registerUnauthorizedHandler(() => {
+      clearUser();
+      resetFeatureStores();
+    });
+
+    return () => registerUnauthorizedHandler(null);
+  }, [clearUser]);
 
   useEffect(() => {
     fetchCurrentUser();
