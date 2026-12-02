@@ -21,6 +21,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
+import { TasksView } from "@/features/tasks/components/TasksView";
 import { WorkspaceShell } from "@/features/workspaces/components/WorkspaceShell";
 import { useWorkspaceStore } from "@/store/workspaceStore";
 import {
@@ -216,15 +217,7 @@ function WorkspaceDetailContent() {
       ) : null}
 
       {activeTab === "tasks" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Tasks</CardTitle>
-            <CardDescription>
-              Your Kanban board and task manager for {activeWorkspace.name} will
-              be implemented next in Feature 4.
-            </CardDescription>
-          </CardHeader>
-        </Card>
+        <TasksView workspaceId={activeWorkspace.id} />
       ) : null}
 
       {activeTab === "notes" ? (

@@ -1,0 +1,144 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import { AlertCircle, CheckSquare, Loader2, Plus, RefreshCw } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { KanbanBoard } from "@/features/tasks/components/KanbanBoard";
+import { TaskDetailPanel } from "@/features/tasks/components/TaskDetailPanel";
+import { TaskFormDialog } from "@/features/tasks/components/TaskFormDialog";
+import { useTaskStore } from "@/store/taskStore";
+
+/**
+ * Full Tasks tab view combining Kanban board, create dialog, and task detail drawer.
+ */
+export function TasksView({ workspaceId }) {
+  const tasks = useTaskStore((state) => state.tasks);
+  const selectedTaskId = useTaskStore((state) => state.selectedTaskId);
+  const isLoading = useTaskStore((state) => state.isLoading);
+  const movingTaskId = useTaskStore((state) => state.movingTaskId);
+  const error = useTaskStore((state) => state.error);
+  const fetchTasks = useTaskStore((state) => state.fetchTasks);
+  const createTask = useTaskStore((state) => state.createTask);
+  const updateTask = useTaskStore((state) => state.updateTask);
+  const moveTaskStatus = useTaskStore((state) => state.moveTaskStatus);
+  const deleteTask = useTaskStore((state) => state.deleteTask);
+  const selectTask = useTaskStore((state) => state.selectTask);
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [defaultStatus, setDefaultStatus] = useState("todo");
+
+  useEffect(() => {
+    if (workspaceId) {
+      fetchTasks(workspaceId);
+    }
+  }, [workspaceId, fetchTasks]);
+
+  const selectedTask = useMemo(
+    () => tasks.find((task) => task.id === selectedTaskId) || null,
+    [tasks, selectedTaskId]
+  );
+
+  function handleAddInStatus(status) {
+    setDefaultStatus(status);
+    setCreateOpen(true);
+  }
+
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div>
+          <h3 className="text-base font-semibold">Kanban Board</h3>
+          <p className="text-xs text-muted-foreground">
+            Track tasks across To Do, In Progress, and Completed.
+          </p>
+        </div>
+
+        <Button
+          type="button"
+          size="sm"
+          onClick={() => handleAddInStatus("todo")}
+        >
+          <Plus className="mr-1.5 h-4 w-4" />
+          New Task
+        </Button>
+      </div>
+
+      {error ? (
+        <div
+          role="alert"
+          className="flex items-center justify-between gap-3 rounded-lg border border-destructive/40 bg-destructive/10 px-4 py-3 text-sm text-destructive"
+        >
+          <div className="flex items-center gap-2">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>{error}</span>
+          </div>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => fetchTasks(workspaceId)}
+          >
+            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+            Retry
+          </Button>
+        </div>
+      ) : null}
+
+      {isLoading && tasks.length === 0 ? (
+        <div className="flex min-h-64 items-center justify-center rounded-xl border border-dashed border-border bg-card">
+          <div className="flex items-center gap-2 text-sm text-muted-foreground">
+            <Loader2 className="h-4 w-4 animate-spin" />
+            <span>Loading tasks...</span>
+          </div>
+        </div>
+      ) : tasks.length === 0 ? (
+        <div className="flex min-h-64 flex-col items-center justify-center rounded-xl border border-dashed border-border bg-card px-6 py-10 text-center">
+          <div className="mb-3 rounded-full bg-muted p-3 text-muted-foreground">
+            <CheckSquare className="h-6 w-6" />
+          </div>
+          <h4 className="text-sm font-semibold">No tasks yet</h4>
+          <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+            Create your first task to start organizing work on the Kanban board.
+          </p>
+          <Button
+            type="button"
+            size="sm"
+            className="mt-4"
+            onClick={() => handleAddInStatus("todo")}
+          >
+            <Plus className="mr-1.5 h-4 w-4" />
+            Create first task
+          </Button>
+        </div>
+      ) : (
+        <KanbanBoard
+          tasks={tasks}
+          selectedTaskId={selectedTaskId}
+          movingTaskId={movingTaskId}
+          onSelectTask={selectTask}
+          onMoveStatus={(taskId, status) =>
+            moveTaskStatus(workspaceId, taskId, status)
+          }
+          onAddInStatus={handleAddInStatus}
+        />
+      )}
+
+      <TaskFormDialog
+        open={createOpen}
+        onOpenChange={setCreateOpen}
+        defaultStatus={defaultStatus}
+        onCreateTask={(values) => createTask(workspaceId, values)}
+      />
+
+      <TaskDetailPanel
+        key={selectedTask?.id || "none"}
+        task={selectedTask}
+        onClose={() => selectTask(null)}
+        onUpdateTask={(taskId, values) =>
+          updateTask(workspaceId, taskId, values)
+        }
+        onDeleteTask={(taskId) => deleteTask(workspaceId, taskId)}
+      />
+    </div>
+  );
+}

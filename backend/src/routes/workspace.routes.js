@@ -13,10 +13,13 @@ import {
   createWorkspaceBodySchema,
   updateWorkspaceBodySchema,
 } from "../validators/workspace.validator.js";
+import taskRoutes from "./task.routes.js";
 
 const router = Router();
 
 router.use(requireAuth);
+
+router.use("/:workspaceId/tasks", taskRoutes);
 
 router.get("/", listWorkspacesController);
 router.post("/", validateBody(createWorkspaceBodySchema), createWorkspaceController);
