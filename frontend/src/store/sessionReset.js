@@ -1,6 +1,7 @@
 import { useNoteStore } from "@/store/noteStore";
 import { useTaskFilterStore } from "@/store/taskFilterStore";
 import { useTaskStore } from "@/store/taskStore";
+import { useWorkflowStore } from "@/store/workflowStore";
 import { useWorkspaceStore } from "@/store/workspaceStore";
 import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
 
@@ -12,5 +13,6 @@ export function resetFeatureStores() {
   useTaskStore.getState().resetTasks();
   useTaskFilterStore.getState().clearAllTaskFilters();
   useNoteStore.getState().resetNotes();
+  useWorkflowStore.getState().resetAllWorkflows();
   useWorkspaceUiStore.getState().resetWorkspaceUi();
 }

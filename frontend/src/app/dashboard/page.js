@@ -13,6 +13,13 @@ import {
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/BrandLogo";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
+import { RecoveryBanner } from "@/features/recovery/components/RecoveryBanner";
+import {
+  clearRecoverableContext,
+  findLatestRecoverableSession,
+  restoreWorkspaceContext,
+  verifyWorkspaceAccess,
+} from "@/features/recovery/recoveryService";
 import { DeleteWorkspaceDialog } from "@/features/workspaces/components/DeleteWorkspaceDialog";
 import { WorkspaceCard } from "@/features/workspaces/components/WorkspaceCard";
 import { WorkspaceFormDialog } from "@/features/workspaces/components/WorkspaceFormDialog";
@@ -23,6 +30,7 @@ import { useWorkspaceStore } from "@/store/workspaceStore";
 function DashboardContent() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
+  const isOfflineSession = useAuthStore((state) => state.isOfflineSession);
   const logout = useAuthStore((state) => state.logout);
 
   const workspaces = useWorkspaceStore((state) => state.workspaces);
@@ -40,10 +48,22 @@ function DashboardContent() {
   const [deletingWorkspace, setDeletingWorkspace] = useState(null);
   const [openingId, setOpeningId] = useState(null);
   const [actionError, setActionError] = useState("");
+  const [recoverySession, setRecoverySession] = useState(null);
+  const [isResuming, setIsResuming] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
 
   useEffect(() => {
     fetchWorkspaces();
   }, [fetchWorkspaces]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    findLatestRecoverableSession(user.id).then((session) => {
+      if (session) {
+        setRecoverySession(session);
+      }
+    });
+  }, [user?.id]);
 
   const recentWorkspaces = useMemo(() => {
     return workspaces
@@ -94,6 +114,46 @@ function DashboardContent() {
     }
   }
 
+  async function handleResumeSession() {
+    if (!user?.id || !recoverySession) return;
+    setRecoveryError("");
+    setIsResuming(true);
+    try {
+      const check = await verifyWorkspaceAccess(
+        user.id,
+        recoverySession.workspaceId
+      );
+      if (!check.allowed) {
+        await clearRecoverableContext(user.id, recoverySession.workspaceId);
+        setRecoveryError(check.reason);
+        setIsResuming(false);
+        return;
+      }
+
+      await restoreWorkspaceContext(user.id, recoverySession.context);
+      if (typeof window !== "undefined") {
+        sessionStorage.setItem(
+          "statesync_resumed_ws",
+          recoverySession.workspaceId
+        );
+      }
+      router.push(
+        recoverySession.context.navigation?.currentRoute ||
+          `/workspaces/${recoverySession.workspaceId}`
+      );
+    } finally {
+      setIsResuming(false);
+    }
+  }
+
+  async function handleStartFreshSession() {
+    if (user?.id && recoverySession) {
+      await clearRecoverableContext(user.id, recoverySession.workspaceId);
+    }
+    setRecoverySession(null);
+    setRecoveryError("");
+  }
+
   return (
     <div className="min-h-screen bg-muted/20">
       <header className="border-b border-border bg-background">
@@ -106,6 +166,11 @@ function DashboardContent() {
           </div>
 
           <div className="flex items-center gap-4">
+            {isOfflineSession ? (
+              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                Local Cache
+              </span>
+            ) : null}
             <div className="hidden text-right text-xs sm:block">
               <p className="font-medium text-foreground">{user?.name}</p>
               <p className="text-muted-foreground">{user?.email}</p>
@@ -139,6 +204,19 @@ function DashboardContent() {
             New Workspace
           </Button>
         </div>
+
+        {recoverySession ? (
+          <RecoveryBanner
+            workspaceName={recoverySession.workspaceName}
+            context={recoverySession.context}
+            unsavedDraftCount={recoverySession.unsavedDraftCount}
+            updatedAt={recoverySession.updatedAt}
+            isResuming={isResuming}
+            error={recoveryError}
+            onResume={handleResumeSession}
+            onStartFresh={handleStartFreshSession}
+          />
+        ) : null}
 
         {error || actionError ? (
           <div

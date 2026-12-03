@@ -1,11 +1,12 @@
 import { create } from "zustand";
 
-export const WORKSPACE_TABS = ["overview", "tasks", "notes"];
+export const WORKSPACE_TABS = ["overview", "tasks", "notes", "builder"];
 
 const TAB_DEFAULT_COMPONENT = {
   overview: "overview-panel",
   tasks: "kanban-board",
   notes: "notes-panel",
+  builder: "workflow-builder",
 };
 
 export const useWorkspaceUiStore = create((set) => ({
@@ -64,6 +65,22 @@ export const useWorkspaceUiStore = create((set) => ({
 
   setMobileSidebarOpen: (open) =>
     set({ isMobileSidebarOpen: Boolean(open) }),
+
+  hydrateWorkspaceUi: (snapshot) =>
+    set((state) => ({
+      workspaceId: snapshot.workspaceId ?? state.workspaceId,
+      currentRoute: snapshot.currentRoute ?? state.currentRoute,
+      activeTab: WORKSPACE_TABS.includes(snapshot.activeTab)
+        ? snapshot.activeTab
+        : "overview",
+      selectedComponentId: snapshot.selectedComponentId ?? null,
+      isSidebarCollapsed:
+        typeof snapshot.sidebarOpen === "boolean"
+          ? !snapshot.sidebarOpen
+          : false,
+      activePanel: snapshot.activePanel ?? null,
+      scrollPosition: Number(snapshot.scrollPosition) || 0,
+    })),
 
   resetWorkspaceUi: () =>
     set({

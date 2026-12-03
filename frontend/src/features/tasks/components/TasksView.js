@@ -58,6 +58,9 @@ export function TasksView({ workspaceId }) {
 
   const [createOpen, setCreateOpen] = useState(false);
   const [defaultStatus, setDefaultStatus] = useState("todo");
+  const unsavedTaskDraft = useTaskStore((state) => state.unsavedTaskDraft);
+  const isCreateDialogOpen =
+    createOpen || unsavedTaskDraft?.mode === "create";
 
   useEffect(() => {
     if (workspaceId) {
@@ -81,7 +84,7 @@ export function TasksView({ workspaceId }) {
         activePanel: "task-detail",
         selectedComponentId: "task-detail-panel",
       });
-    } else if (createOpen) {
+    } else if (isCreateDialogOpen) {
       setUiPanel({
         activePanel: "task-create",
         selectedComponentId: "task-create-dialog",
@@ -92,7 +95,7 @@ export function TasksView({ workspaceId }) {
         selectedComponentId: "kanban-board",
       });
     }
-  }, [selectedTask, createOpen, setUiPanel]);
+  }, [selectedTask, isCreateDialogOpen, setUiPanel]);
 
   function handleAddInStatus(status) {
     setDefaultStatus(status);
@@ -209,7 +212,7 @@ export function TasksView({ workspaceId }) {
       )}
 
       <TaskFormDialog
-        open={createOpen}
+        open={isCreateDialogOpen}
         onOpenChange={setCreateOpen}
         defaultStatus={defaultStatus}
         onCreateTask={(values) => createTask(workspaceId, values)}

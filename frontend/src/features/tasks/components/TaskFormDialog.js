@@ -55,12 +55,22 @@ export function TaskFormDialog({
 
   useEffect(() => {
     if (open) {
-      reset({
-        title: "",
-        description: "",
-        status: defaultStatus,
-        priority: "medium",
-      });
+      const draft = useTaskStore.getState().unsavedTaskDraft;
+      if (draft?.mode === "create" && draft.values) {
+        reset({
+          title: draft.values.title || "",
+          description: draft.values.description || "",
+          status: draft.values.status || defaultStatus,
+          priority: draft.values.priority || "medium",
+        });
+      } else {
+        reset({
+          title: "",
+          description: "",
+          status: defaultStatus,
+          priority: "medium",
+        });
+      }
     }
   }, [open, defaultStatus, reset]);
 

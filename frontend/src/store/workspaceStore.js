@@ -1,6 +1,13 @@
 import { create } from "zustand";
 import { getApiErrorMessage } from "@/lib/api";
 import {
+  cacheWorkspaces,
+  deleteCachedWorkspace,
+  getCachedWorkspaceById,
+  getCachedWorkspaces,
+  upsertCachedWorkspace,
+} from "@/features/localPersistence/localRepository";
+import {
   createWorkspaceRequest,
   deleteWorkspaceRequest,
   getWorkspaceRequest,
@@ -8,6 +15,11 @@ import {
   openWorkspaceRequest,
   updateWorkspaceRequest,
 } from "@/features/workspaces/workspace.api";
+import { useAuthStore } from "@/store/authStore";
+
+function getUserId() {
+  return useAuthStore.getState().user?.id || null;
+}
 
 export const useWorkspaceStore = create((set) => ({
   workspaces: [],
@@ -16,12 +28,27 @@ export const useWorkspaceStore = create((set) => ({
   error: "",
 
   fetchWorkspaces: async () => {
+    const userId = getUserId();
     set({ isLoading: true, error: "" });
+
+    const cached = userId ? await getCachedWorkspaces(userId) : [];
+    if (cached.length > 0) {
+      set({ workspaces: cached });
+    }
+
     try {
       const response = await listWorkspacesRequest();
       set({ workspaces: response.workspaces, isLoading: false });
+      if (userId) {
+        await cacheWorkspaces(userId, response.workspaces);
+      }
       return response.workspaces;
     } catch (error) {
+      // Keep locally cached workspaces visible if offline/network unreachable.
+      if (!error?.response && cached.length > 0) {
+        set({ isLoading: false, error: "" });
+        return cached;
+      }
       set({
         isLoading: false,
         error: getApiErrorMessage(error, "Failed to load workspaces."),
@@ -31,12 +58,26 @@ export const useWorkspaceStore = create((set) => ({
   },
 
   fetchWorkspaceById: async (workspaceId) => {
+    const userId = getUserId();
     set({ isLoading: true, error: "" });
+
+    const cached = userId
+      ? await getCachedWorkspaceById(userId, workspaceId)
+      : null;
+    if (cached) {
+      set({ activeWorkspace: cached });
+    }
+
     try {
       const response = await getWorkspaceRequest(workspaceId);
       set({ activeWorkspace: response.workspace, isLoading: false });
+      await upsertCachedWorkspace(response.workspace);
       return response.workspace;
     } catch (error) {
+      if (!error?.response && cached) {
+        set({ activeWorkspace: cached, isLoading: false, error: "" });
+        return cached;
+      }
       set({
         activeWorkspace: null,
         isLoading: false,
@@ -51,6 +92,7 @@ export const useWorkspaceStore = create((set) => ({
     set((state) => ({
       workspaces: [response.workspace, ...state.workspaces],
     }));
+    await upsertCachedWorkspace(response.workspace);
     return response.workspace;
   },
 
@@ -65,16 +107,21 @@ export const useWorkspaceStore = create((set) => ({
           ? response.workspace
           : state.activeWorkspace,
     }));
+    await upsertCachedWorkspace(response.workspace);
     return response.workspace;
   },
 
   deleteWorkspace: async (workspaceId) => {
+    const userId = getUserId();
     await deleteWorkspaceRequest(workspaceId);
     set((state) => ({
       workspaces: state.workspaces.filter((ws) => ws.id !== workspaceId),
       activeWorkspace:
         state.activeWorkspace?.id === workspaceId ? null : state.activeWorkspace,
     }));
+    if (userId) {
+      await deleteCachedWorkspace(userId, workspaceId);
+    }
   },
 
   openWorkspace: async (workspaceId) => {
@@ -85,6 +132,7 @@ export const useWorkspaceStore = create((set) => ({
         ws.id === workspaceId ? response.workspace : ws
       ),
     }));
+    await upsertCachedWorkspace(response.workspace);
     return response.workspace;
   },
 

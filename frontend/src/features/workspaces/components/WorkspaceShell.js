@@ -24,6 +24,7 @@ export function WorkspaceShell({
 }) {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
+  const isOfflineSession = useAuthStore((state) => state.isOfflineSession);
   const logout = useAuthStore((state) => state.logout);
   const setMobileSidebarOpen = useWorkspaceUiStore(
     (state) => state.setMobileSidebarOpen
@@ -94,6 +95,11 @@ export function WorkspaceShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
+            {isOfflineSession ? (
+              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
+                Local Cache
+              </span>
+            ) : null}
             <div className="hidden text-right text-xs md:block">
               <p className="font-medium text-foreground">{user?.name}</p>
               <p className="text-muted-foreground">{user?.email}</p>

@@ -30,6 +30,14 @@ export function TaskDetailPanel({
   const [isDeleting, setIsDeleting] = useState(false);
   const setTaskDraftState = useTaskStore((state) => state.setTaskDraftState);
   const clearTaskDraftState = useTaskStore((state) => state.clearTaskDraftState);
+  const unsavedTaskDraft = useTaskStore((state) => state.unsavedTaskDraft);
+
+  const restoredEditValues =
+    task &&
+    unsavedTaskDraft?.mode === "edit" &&
+    unsavedTaskDraft?.taskId === task.id
+      ? unsavedTaskDraft.values
+      : null;
 
   const {
     register,
@@ -40,21 +48,26 @@ export function TaskDetailPanel({
   } = useForm({
     resolver: zodResolver(taskSchema),
     defaultValues: {
-      title: task?.title || "",
-      description: task?.description || "",
-      status: task?.status || "todo",
-      priority: task?.priority || "medium",
+      title: restoredEditValues?.title ?? task?.title ?? "",
+      description: restoredEditValues?.description ?? task?.description ?? "",
+      status: restoredEditValues?.status ?? task?.status ?? "todo",
+      priority: restoredEditValues?.priority ?? task?.priority ?? "medium",
     },
   });
 
   useEffect(() => {
     if (task) {
-      reset({
-        title: task.title,
-        description: task.description || "",
-        status: task.status,
-        priority: task.priority,
-      });
+      const draft = useTaskStore.getState().unsavedTaskDraft;
+      const values =
+        draft?.mode === "edit" && draft?.taskId === task.id
+          ? draft.values
+          : {
+              title: task.title,
+              description: task.description || "",
+              status: task.status,
+              priority: task.priority,
+            };
+      reset(values);
     }
   }, [task, reset]);
 
@@ -274,7 +287,10 @@ export function TaskDetailPanel({
               </div>
             )}
 
-            <Button type="submit" disabled={isSubmitting || !isDirty}>
+            <Button
+              type="submit"
+              disabled={isSubmitting || (!isDirty && !restoredEditValues)}
+            >
               {isSubmitting ? (
                 <>
                   <Loader2 className="mr-2 h-4 w-4 animate-spin" />

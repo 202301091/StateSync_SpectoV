@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect } from "react";
+import { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -10,6 +10,7 @@ import {
   CheckSquare,
   Clock,
   FileText,
+  Layers,
   Loader2,
 } from "lucide-react";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -21,9 +22,24 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
+import { saveWorkspaceContextLocally } from "@/features/localPersistence/localRepository";
 import { NotesView } from "@/features/notes/components/NotesView";
+import { RecoveryBanner } from "@/features/recovery/components/RecoveryBanner";
+import {
+  clearRecoverableContext,
+  findWorkspaceRecoverableContext,
+  restoreWorkspaceContext,
+  verifyWorkspaceAccess,
+} from "@/features/recovery/recoveryService";
 import { TasksView } from "@/features/tasks/components/TasksView";
+import { WorkflowBuilderView } from "@/features/workflow/components/WorkflowBuilderView";
 import { WorkspaceShell } from "@/features/workspaces/components/WorkspaceShell";
+import { buildWorkspaceContext } from "@/features/workspaces/workspaceContext";
+import { useAuthStore } from "@/store/authStore";
+import { useNoteStore } from "@/store/noteStore";
+import { useTaskFilterStore } from "@/store/taskFilterStore";
+import { useTaskStore } from "@/store/taskStore";
+import { useWorkflowStore } from "@/store/workflowStore";
 import { useWorkspaceStore } from "@/store/workspaceStore";
 import {
   useWorkspaceUiStore,
@@ -47,6 +63,7 @@ function WorkspaceDetailContent() {
   const searchParams = useSearchParams();
   const workspaceId = params?.id;
 
+  const user = useAuthStore((state) => state.user);
   const activeWorkspace = useWorkspaceStore((state) => state.activeWorkspace);
   const workspaces = useWorkspaceStore((state) => state.workspaces);
   const isLoading = useWorkspaceStore((state) => state.isLoading);
@@ -63,6 +80,11 @@ function WorkspaceDetailContent() {
     (state) => state.setWorkspaceNavigation
   );
 
+  const [pendingContext, setPendingContext] = useState(null);
+  const [recoveryReady, setRecoveryReady] = useState(false);
+  const [isResuming, setIsResuming] = useState(false);
+  const [recoveryError, setRecoveryError] = useState("");
+
   useEffect(() => {
     if (workspaceId) {
       fetchWorkspaceById(workspaceId);
@@ -75,6 +97,38 @@ function WorkspaceDetailContent() {
     }
   }, [workspaces.length, fetchWorkspaces]);
 
+  // Detect interrupted workspace state BEFORE auto-capture overwrites IndexedDB.
+  useEffect(() => {
+    let cancelled = false;
+    async function checkSavedContext() {
+      if (!user?.id || !workspaceId) return;
+
+      const justResumed =
+        typeof window !== "undefined" &&
+        sessionStorage.getItem("statesync_resumed_ws") === workspaceId;
+
+      if (justResumed) {
+        sessionStorage.removeItem("statesync_resumed_ws");
+        if (!cancelled) {
+          setPendingContext(null);
+          setRecoveryReady(true);
+        }
+        return;
+      }
+
+      const saved = await findWorkspaceRecoverableContext(user.id, workspaceId);
+      if (!cancelled) {
+        setPendingContext(saved);
+        setRecoveryReady(!saved);
+      }
+    }
+
+    checkSavedContext();
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, workspaceId]);
+
   useEffect(() => {
     const queryTab = searchParams.get("tab");
     const resolvedTab =
@@ -84,10 +138,45 @@ function WorkspaceDetailContent() {
       setWorkspaceNavigation({
         workspaceId,
         currentRoute: `/workspaces/${workspaceId}?tab=${resolvedTab}`,
-        activeTab: queryTab && WORKSPACE_TABS.includes(queryTab) ? queryTab : undefined,
+        activeTab:
+          queryTab && WORKSPACE_TABS.includes(queryTab) ? queryTab : undefined,
       });
     }
   }, [workspaceId, searchParams, activeTab, setWorkspaceNavigation]);
+
+  useEffect(() => {
+    if (
+      !recoveryReady ||
+      !user?.id ||
+      !workspaceId ||
+      activeWorkspace?.id !== workspaceId
+    ) {
+      return undefined;
+    }
+
+    let timerId = null;
+    const scheduleContextPersist = () => {
+      if (timerId) clearTimeout(timerId);
+      timerId = setTimeout(() => {
+        saveWorkspaceContextLocally(user.id, buildWorkspaceContext(workspaceId));
+      }, 250);
+    };
+
+    scheduleContextPersist();
+
+    const unsubs = [
+      useWorkspaceUiStore.subscribe(scheduleContextPersist),
+      useTaskStore.subscribe(scheduleContextPersist),
+      useNoteStore.subscribe(scheduleContextPersist),
+      useTaskFilterStore.subscribe(scheduleContextPersist),
+      useWorkflowStore.subscribe(scheduleContextPersist),
+    ];
+
+    return () => {
+      if (timerId) clearTimeout(timerId);
+      unsubs.forEach((unsub) => unsub());
+    };
+  }, [recoveryReady, user?.id, workspaceId, activeWorkspace?.id]);
 
   function handleSelectTab(nextTab) {
     setActiveTab(nextTab);
@@ -110,6 +199,41 @@ function WorkspaceDetailContent() {
     } finally {
       router.push(`/workspaces/${nextWorkspaceId}?tab=${activeTab}`);
     }
+  }
+
+  async function handleResumeContext() {
+    if (!user?.id || !pendingContext) return;
+    setRecoveryError("");
+    setIsResuming(true);
+    try {
+      const check = await verifyWorkspaceAccess(user.id, workspaceId);
+      if (!check.allowed) {
+        await clearRecoverableContext(user.id, workspaceId);
+        setRecoveryError(check.reason);
+        setPendingContext(null);
+        setRecoveryReady(true);
+        return;
+      }
+
+      await restoreWorkspaceContext(user.id, pendingContext);
+      const targetRoute =
+        pendingContext.navigation?.currentRoute ||
+        `/workspaces/${workspaceId}`;
+      setPendingContext(null);
+      setRecoveryReady(true);
+      router.replace(targetRoute, { scroll: false });
+    } finally {
+      setIsResuming(false);
+    }
+  }
+
+  async function handleStartFreshContext() {
+    if (user?.id && workspaceId) {
+      await clearRecoverableContext(user.id, workspaceId);
+    }
+    setPendingContext(null);
+    setRecoveryError("");
+    setRecoveryReady(true);
   }
 
   if (isLoading && activeWorkspace?.id !== workspaceId) {
@@ -157,6 +281,22 @@ function WorkspaceDetailContent() {
       onSelectWorkspace={handleSelectWorkspace}
       onSelectTab={handleSelectTab}
     >
+      {pendingContext ? (
+        <RecoveryBanner
+          workspaceName={activeWorkspace.name}
+          context={pendingContext}
+          unsavedDraftCount={
+            (pendingContext.drafts?.noteDrafts?.length || 0) +
+            (pendingContext.taskContext?.unsavedTaskDraft ? 1 : 0)
+          }
+          updatedAt={pendingContext.savedAt}
+          isResuming={isResuming}
+          error={recoveryError}
+          onResume={handleResumeContext}
+          onStartFresh={handleStartFreshContext}
+        />
+      ) : null}
+
       {activeTab === "overview" ? (
         <div className="space-y-6">
           <div className="grid gap-4 sm:grid-cols-2">
@@ -185,7 +325,7 @@ function WorkspaceDetailContent() {
             </Card>
           </div>
 
-          <div className="grid gap-4 sm:grid-cols-2">
+          <div className="grid gap-4 sm:grid-cols-3">
             <Card>
               <CardHeader>
                 <CardTitle className="flex items-center gap-2 text-base">
@@ -203,7 +343,7 @@ function WorkspaceDetailContent() {
                   size="sm"
                   onClick={() => handleSelectTab("tasks")}
                 >
-                  Open Tasks tab
+                  Open Tasks
                 </Button>
               </CardContent>
             </Card>
@@ -225,7 +365,29 @@ function WorkspaceDetailContent() {
                   size="sm"
                   onClick={() => handleSelectTab("notes")}
                 >
-                  Open Notes tab
+                  Open Notes
+                </Button>
+              </CardContent>
+            </Card>
+
+            <Card>
+              <CardHeader>
+                <CardTitle className="flex items-center gap-2 text-base">
+                  <Layers className="h-4 w-4" />
+                  Dashboard Builder
+                </CardTitle>
+                <CardDescription>
+                  Multi-step widget &amp; metrics workflow with stage recovery.
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleSelectTab("builder")}
+                >
+                  Open Builder
                 </Button>
               </CardContent>
             </Card>
@@ -239,6 +401,10 @@ function WorkspaceDetailContent() {
 
       {activeTab === "notes" ? (
         <NotesView workspaceId={activeWorkspace.id} />
+      ) : null}
+
+      {activeTab === "builder" ? (
+        <WorkflowBuilderView workspaceId={activeWorkspace.id} />
       ) : null}
     </WorkspaceShell>
   );
