@@ -1,11 +1,21 @@
 import { query } from "../db/pool.js";
+import { ApiError } from "../utils/ApiError.js";
 
 const TASK_COLUMNS = `
   id, workspace_id, user_id, title, description, status, priority, version, created_at, updated_at
 `;
 
-export async function findTasksByWorkspaceId(workspaceId, userId) {
-  const { rows } = await query(
+function getRunner(dbClient) {
+  return dbClient ? dbClient.query.bind(dbClient) : query;
+}
+
+export async function findTasksByWorkspaceId(
+  workspaceId,
+  userId,
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  const { rows } = await run(
     `SELECT ${TASK_COLUMNS}
      FROM tasks
      WHERE workspace_id = $1 AND user_id = $2
@@ -15,15 +25,47 @@ export async function findTasksByWorkspaceId(workspaceId, userId) {
   return rows;
 }
 
-export async function createTask({
+export async function findTaskByIdForUser(
+  taskId,
   workspaceId,
   userId,
-  title,
-  description,
-  status,
-  priority,
-}) {
-  const { rows } = await query(
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  const { rows } = await run(
+    `SELECT ${TASK_COLUMNS}
+     FROM tasks
+     WHERE id = $1 AND workspace_id = $2 AND user_id = $3
+     LIMIT 1`,
+    [taskId, workspaceId, userId]
+  );
+  return rows[0] || null;
+}
+
+export async function createTask(
+  { id = null, workspaceId, userId, title, description, status, priority },
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  if (id) {
+    const { rows } = await run(
+      `INSERT INTO tasks (id, workspace_id, user_id, title, description, status, priority)
+       VALUES ($1, $2, $3, $4, $5, $6, $7)
+       ON CONFLICT (id) DO NOTHING
+       RETURNING ${TASK_COLUMNS}`,
+      [id, workspaceId, userId, title, description, status, priority]
+    );
+    if (rows[0]) {
+      return rows[0];
+    }
+    const existing = await findTaskByIdForUser(id, workspaceId, userId, dbClient);
+    if (existing) {
+      return existing;
+    }
+    throw new ApiError(409, "Task ID already exists.");
+  }
+
+  const { rows } = await run(
     `INSERT INTO tasks (workspace_id, user_id, title, description, status, priority)
      VALUES ($1, $2, $3, $4, $5, $6)
      RETURNING ${TASK_COLUMNS}`,
@@ -36,9 +78,11 @@ export async function updateTaskByIdForUser(
   taskId,
   workspaceId,
   userId,
-  { title, description, status, priority }
+  { title, description, status, priority },
+  dbClient = null
 ) {
-  const { rows } = await query(
+  const run = getRunner(dbClient);
+  const { rows } = await run(
     `UPDATE tasks
      SET title = COALESCE($4, title),
          description = COALESCE($5, description),
@@ -61,8 +105,14 @@ export async function updateTaskByIdForUser(
   return rows[0] || null;
 }
 
-export async function deleteTaskByIdForUser(taskId, workspaceId, userId) {
-  const { rows } = await query(
+export async function deleteTaskByIdForUser(
+  taskId,
+  workspaceId,
+  userId,
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  const { rows } = await run(
     `DELETE FROM tasks
      WHERE id = $1 AND workspace_id = $2 AND user_id = $3
      RETURNING id`,

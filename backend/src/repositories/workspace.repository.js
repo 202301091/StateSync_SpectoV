@@ -15,8 +15,13 @@ export async function findWorkspacesByUserId(userId) {
   return rows;
 }
 
-export async function findWorkspaceByIdForUser(workspaceId, userId) {
-  const { rows } = await query(
+export async function findWorkspaceByIdForUser(
+  workspaceId,
+  userId,
+  dbClient = null
+) {
+  const run = dbClient ? dbClient.query.bind(dbClient) : query;
+  const { rows } = await run(
     `SELECT ${WORKSPACE_COLUMNS}
      FROM workspaces
      WHERE id = $1 AND user_id = $2

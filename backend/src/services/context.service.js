@@ -14,7 +14,7 @@ const SENSITIVE_KEYS = new Set([
   "cookie",
 ]);
 
-function stripSensitiveFields(raw) {
+export function stripSensitiveFields(raw) {
   if (!raw || typeof raw !== "object") return {};
   const clean = {};
   for (const [key, value] of Object.entries(raw)) {
@@ -25,7 +25,7 @@ function stripSensitiveFields(raw) {
   return clean;
 }
 
-function toCloudContextDto(row) {
+export function toCloudContextDto(row) {
   if (!row) return null;
   return {
     id: row.id,

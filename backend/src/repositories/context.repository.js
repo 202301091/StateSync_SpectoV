@@ -27,13 +27,12 @@ export async function findLatestContextByUser(userId) {
   return rows[0] || null;
 }
 
-export async function upsertWorkspaceContext({
-  userId,
-  workspaceId,
-  contextData,
-  deviceLabel = "web",
-}) {
-  const { rows } = await query(
+export async function upsertWorkspaceContext(
+  { userId, workspaceId, contextData, deviceLabel = "web" },
+  dbClient = null
+) {
+  const run = dbClient ? dbClient.query.bind(dbClient) : query;
+  const { rows } = await run(
     `INSERT INTO workspace_contexts (user_id, workspace_id, context_data, device_label)
      VALUES ($1, $2, $3::jsonb, $4)
      ON CONFLICT (user_id, workspace_id)

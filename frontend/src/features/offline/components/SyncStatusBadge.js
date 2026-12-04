@@ -7,17 +7,28 @@ import {
   CloudOff,
   HardDrive,
   Loader2,
+  RefreshCw,
 } from "lucide-react";
+import { runSyncEngine } from "@/features/sync/syncEngine";
+import { useAuthStore } from "@/store/authStore";
 import { useSyncStatusStore } from "@/store/syncStatusStore";
 
 /**
- * Displays real-time connection and local/pending synchronization state.
+ * Displays real-time connection, queued operation count, and manual sync/retry controls.
  * Never claims "Synced" when offline or when pending local operations exist.
  */
 export function SyncStatusBadge({ cloudVersion = null }) {
+  const userId = useAuthStore((state) => state.user?.id);
   const isOnline = useSyncStatusStore((state) => state.isOnline);
+  const isSyncing = useSyncStatusStore((state) => state.isSyncing);
   const syncStatus = useSyncStatusStore((state) => state.syncStatus);
   const pendingCount = useSyncStatusStore((state) => state.pendingCount);
+  const lastSyncError = useSyncStatusStore((state) => state.lastSyncError);
+
+  function handleManualSync() {
+    if (!userId || isSyncing || !isOnline) return;
+    runSyncEngine(userId, { includeFailed: true });
+  }
 
   if (syncStatus === "syncing") {
     return (
@@ -48,19 +59,46 @@ export function SyncStatusBadge({ cloudVersion = null }) {
 
   if (syncStatus === "failed") {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-destructive/40 bg-destructive/10 px-2.5 py-0.5 text-[11px] font-medium text-destructive">
-        <AlertTriangle className="h-3 w-3" />
-        Sync failed ({pendingCount} pending)
-      </span>
+      <div className="inline-flex items-center gap-1.5">
+        <span
+          title={lastSyncError || "Some queued changes failed to sync."}
+          className="inline-flex items-center gap-1.5 rounded-full border border-destructive/40 bg-destructive/10 px-2.5 py-0.5 text-[11px] font-medium text-destructive"
+        >
+          <AlertTriangle className="h-3 w-3" />
+          Sync failed ({pendingCount} pending)
+        </span>
+        {userId ? (
+          <button
+            type="button"
+            onClick={handleManualSync}
+            className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Retry
+          </button>
+        ) : null}
+      </div>
     );
   }
 
   if (pendingCount > 0) {
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
-        <Clock className="h-3 w-3" />
-        Online · Waiting to sync ({pendingCount})
-      </span>
+      <div className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-blue-500/30 bg-blue-500/10 px-2.5 py-0.5 text-[11px] font-medium text-blue-700 dark:text-blue-300">
+          <Clock className="h-3 w-3" />
+          Online · Waiting to sync ({pendingCount})
+        </span>
+        {userId ? (
+          <button
+            type="button"
+            onClick={handleManualSync}
+            className="inline-flex items-center gap-1 rounded-full border border-border bg-background px-2 py-0.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Sync now
+          </button>
+        ) : null}
+      </div>
     );
   }
 

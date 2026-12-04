@@ -7,13 +7,18 @@ import {
   registerConnectivityHandler,
   registerUnauthorizedHandler,
 } from "@/lib/api";
+import {
+  cancelScheduledSyncRetries,
+  runSyncEngine,
+} from "@/features/sync/syncEngine";
 import { useAuthStore } from "@/store/authStore";
 import { resetFeatureStores } from "@/store/sessionReset";
 import { useSyncStatusStore } from "@/store/syncStatusStore";
 
 /**
  * Protects client pages by verifying the active session via /api/v1/auth/me,
- * tracks browser/network connectivity, and redirects to /login on 401 expiry.
+ * tracks browser/network connectivity, auto-syncs pending offline mutations on
+ * reconnect or startup, and redirects to /login on 401 expiry.
  */
 export function AuthGuard({ children }) {
   const router = useRouter();
@@ -33,11 +38,27 @@ export function AuthGuard({ children }) {
       resetFeatureStores();
     });
     registerConnectivityHandler((online) => {
+      const prevOnline = useSyncStatusStore.getState().isOnline;
       setOnline(online);
+      if (online && !prevOnline) {
+        const activeUserId = useAuthStore.getState().user?.id;
+        if (activeUserId) {
+          runSyncEngine(activeUserId);
+        }
+      }
     });
 
-    const handleOnline = () => setOnline(true);
-    const handleOffline = () => setOnline(false);
+    const handleOnline = () => {
+      setOnline(true);
+      const activeUserId = useAuthStore.getState().user?.id;
+      if (activeUserId) {
+        runSyncEngine(activeUserId);
+      }
+    };
+    const handleOffline = () => {
+      setOnline(false);
+      cancelScheduledSyncRetries();
+    };
 
     if (typeof window !== "undefined") {
       setOnline(typeof navigator !== "undefined" ? navigator.onLine !== false : true);
@@ -48,6 +69,7 @@ export function AuthGuard({ children }) {
     return () => {
       registerUnauthorizedHandler(null);
       registerConnectivityHandler(null);
+      cancelScheduledSyncRetries();
       if (typeof window !== "undefined") {
         window.removeEventListener("online", handleOnline);
         window.removeEventListener("offline", handleOffline);
@@ -60,9 +82,19 @@ export function AuthGuard({ children }) {
   }, [fetchCurrentUser]);
 
   useEffect(() => {
-    if (user?.id) {
-      refreshPendingCounts(user.id);
-    }
+    if (!user?.id) return;
+    let active = true;
+    refreshPendingCounts(user.id).then(({ pendingCount, failedCount }) => {
+      if (!active) return;
+      const isBrowserOnline =
+        typeof navigator === "undefined" || navigator.onLine !== false;
+      if (isBrowserOnline && pendingCount > failedCount) {
+        runSyncEngine(user.id);
+      }
+    });
+    return () => {
+      active = false;
+    };
   }, [user?.id, refreshPendingCounts]);
 
   useEffect(() => {

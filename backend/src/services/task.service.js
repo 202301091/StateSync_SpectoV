@@ -10,7 +10,7 @@ import {
   assertWorkspaceOwnership,
 } from "../utils/ownership.js";
 
-function toTaskDto(row) {
+export function toTaskDto(row) {
   return {
     id: row.id,
     workspaceId: row.workspace_id,

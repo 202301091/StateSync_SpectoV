@@ -1,11 +1,21 @@
 import { query } from "../db/pool.js";
+import { ApiError } from "../utils/ApiError.js";
 
 const NOTE_COLUMNS = `
   id, workspace_id, user_id, title, content, version, created_at, updated_at
 `;
 
-export async function findNotesByWorkspaceId(workspaceId, userId) {
-  const { rows } = await query(
+function getRunner(dbClient) {
+  return dbClient ? dbClient.query.bind(dbClient) : query;
+}
+
+export async function findNotesByWorkspaceId(
+  workspaceId,
+  userId,
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  const { rows } = await run(
     `SELECT ${NOTE_COLUMNS}
      FROM notes
      WHERE workspace_id = $1 AND user_id = $2
@@ -15,8 +25,47 @@ export async function findNotesByWorkspaceId(workspaceId, userId) {
   return rows;
 }
 
-export async function createNote({ workspaceId, userId, title, content }) {
-  const { rows } = await query(
+export async function findNoteByIdForUser(
+  noteId,
+  workspaceId,
+  userId,
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  const { rows } = await run(
+    `SELECT ${NOTE_COLUMNS}
+     FROM notes
+     WHERE id = $1 AND workspace_id = $2 AND user_id = $3
+     LIMIT 1`,
+    [noteId, workspaceId, userId]
+  );
+  return rows[0] || null;
+}
+
+export async function createNote(
+  { id = null, workspaceId, userId, title, content },
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  if (id) {
+    const { rows } = await run(
+      `INSERT INTO notes (id, workspace_id, user_id, title, content)
+       VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (id) DO NOTHING
+       RETURNING ${NOTE_COLUMNS}`,
+      [id, workspaceId, userId, title, content]
+    );
+    if (rows[0]) {
+      return rows[0];
+    }
+    const existing = await findNoteByIdForUser(id, workspaceId, userId, dbClient);
+    if (existing) {
+      return existing;
+    }
+    throw new ApiError(409, "Note ID already exists.");
+  }
+
+  const { rows } = await run(
     `INSERT INTO notes (workspace_id, user_id, title, content)
      VALUES ($1, $2, $3, $4)
      RETURNING ${NOTE_COLUMNS}`,
@@ -29,9 +78,11 @@ export async function updateNoteByIdForUser(
   noteId,
   workspaceId,
   userId,
-  { title, content }
+  { title, content },
+  dbClient = null
 ) {
-  const { rows } = await query(
+  const run = getRunner(dbClient);
+  const { rows } = await run(
     `UPDATE notes
      SET title = COALESCE($4, title),
          content = COALESCE($5, content),
@@ -44,8 +95,14 @@ export async function updateNoteByIdForUser(
   return rows[0] || null;
 }
 
-export async function deleteNoteByIdForUser(noteId, workspaceId, userId) {
-  const { rows } = await query(
+export async function deleteNoteByIdForUser(
+  noteId,
+  workspaceId,
+  userId,
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  const { rows } = await run(
     `DELETE FROM notes
      WHERE id = $1 AND workspace_id = $2 AND user_id = $3
      RETURNING id`,
