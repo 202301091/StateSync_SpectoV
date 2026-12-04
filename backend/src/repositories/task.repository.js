@@ -79,9 +79,25 @@ export async function updateTaskByIdForUser(
   workspaceId,
   userId,
   { title, description, status, priority },
-  dbClient = null
+  dbClient = null,
+  expectedVersion = null
 ) {
   const run = getRunner(dbClient);
+  const params = [
+    taskId,
+    workspaceId,
+    userId,
+    title ?? null,
+    description ?? null,
+    status ?? null,
+    priority ?? null,
+  ];
+  let versionClause = "";
+  if (expectedVersion !== null && expectedVersion !== undefined) {
+    params.push(expectedVersion);
+    versionClause = ` AND version = $${params.length}`;
+  }
+
   const { rows } = await run(
     `UPDATE tasks
      SET title = COALESCE($4, title),
@@ -90,17 +106,9 @@ export async function updateTaskByIdForUser(
          priority = COALESCE($7, priority),
          version = version + 1,
          updated_at = NOW()
-     WHERE id = $1 AND workspace_id = $2 AND user_id = $3
+     WHERE id = $1 AND workspace_id = $2 AND user_id = $3${versionClause}
      RETURNING ${TASK_COLUMNS}`,
-    [
-      taskId,
-      workspaceId,
-      userId,
-      title ?? null,
-      description ?? null,
-      status ?? null,
-      priority ?? null,
-    ]
+    params
   );
   return rows[0] || null;
 }

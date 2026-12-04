@@ -29,6 +29,7 @@ export const updateNoteBodySchema = z
       .string()
       .max(50000, "Note content must be 50,000 characters or fewer.")
       .optional(),
+    baseVersion: z.number().int().min(0).nullable().optional(),
   })
   .refine(
     (data) => data.title !== undefined || data.content !== undefined,

@@ -23,6 +23,7 @@ import {
 } from "@/features/notes/note.api";
 import { noteSchema } from "@/features/notes/note.schema";
 import { useAuthStore } from "@/store/authStore";
+import { makeConflictId, useConflictStore } from "@/store/conflictStore";
 
 function getUserId() {
   return useAuthStore.getState().user?.id || null;
@@ -370,11 +371,12 @@ export const useNoteStore = create((set, get) => ({
     }));
 
     try {
-      const response = await updateNoteRequest(
-        workspaceId,
-        noteId,
-        parsed.data
-      );
+      const response = await updateNoteRequest(workspaceId, noteId, {
+        ...parsed.data,
+        ...(typeof baseNote?.version === "number"
+          ? { baseVersion: baseNote.version }
+          : {}),
+      });
 
       let clearedDraft = false;
       set((s) => {
@@ -410,6 +412,45 @@ export const useNoteStore = create((set, get) => ({
     } catch (error) {
       if (isNetworkFailure(error)) {
         return commitOfflineSave();
+      }
+      if (
+        error?.response?.status === 409 &&
+        error?.response?.data?.details?.code === "VERSION_CONFLICT" &&
+        userId
+      ) {
+        const details = error.response.data.details;
+        const conflictId = makeConflictId(userId, "note", noteId);
+        await useConflictStore.getState().recordConflicts(userId, [
+          {
+            id: conflictId,
+            opId: `rest_note_${Date.now()}`,
+            workspaceId,
+            entityType: "note",
+            entityId: noteId,
+            action: "update",
+            localVersion: details.localVersion,
+            serverVersion: details.serverVersion,
+            localData: {
+              ...(baseNote || {}),
+              ...parsed.data,
+              id: noteId,
+              workspaceId,
+              version: details.localVersion,
+            },
+            localPayload: parsed.data,
+            serverData: details.serverData,
+            message: error.response.data.message,
+          },
+        ]);
+        useConflictStore.getState().openConflictModal(conflictId);
+        set((s) => ({
+          saveStatusByNoteId: { ...s.saveStatusByNoteId, [noteId]: "error" },
+          saveErrorByNoteId: {
+            ...s.saveErrorByNoteId,
+            [noteId]: "Sync conflict detected — choose which version to keep.",
+          },
+        }));
+        return null;
       }
       set((s) => ({
         saveStatusByNoteId: { ...s.saveStatusByNoteId, [noteId]: "error" },

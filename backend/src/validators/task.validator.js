@@ -36,6 +36,7 @@ export const updateTaskBodySchema = z
       .optional(),
     status: statusEnum.optional(),
     priority: priorityEnum.optional(),
+    baseVersion: z.number().int().min(0).nullable().optional(),
   })
   .refine(
     (data) =>

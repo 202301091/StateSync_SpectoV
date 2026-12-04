@@ -3,12 +3,13 @@
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { AlertCircle, Loader2, Trash2, X } from "lucide-react";
+import { AlertCircle, GitCompare, Loader2, Trash2, X } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { getApiErrorMessage } from "@/lib/api";
+import { useConflictStore } from "@/store/conflictStore";
 import { useTaskStore } from "@/store/taskStore";
 import {
   TASK_PRIORITIES,
@@ -31,6 +32,13 @@ export function TaskDetailPanel({
   const setTaskDraftState = useTaskStore((state) => state.setTaskDraftState);
   const clearTaskDraftState = useTaskStore((state) => state.clearTaskDraftState);
   const unsavedTaskDraft = useTaskStore((state) => state.unsavedTaskDraft);
+  const conflicts = useConflictStore((state) => state.conflicts);
+  const openConflictModal = useConflictStore(
+    (state) => state.openConflictModal
+  );
+  const taskConflict = task
+    ? conflicts.find((c) => c.entityType === "task" && c.entityId === task.id)
+    : null;
 
   const restoredEditValues =
     task &&
@@ -106,7 +114,20 @@ export function TaskDetailPanel({
   async function onSubmit(values) {
     setServerError("");
     try {
-      await onUpdateTask(task.id, values);
+      const updated = await onUpdateTask(task.id, values);
+      if (!updated) {
+        const latestConflict = useConflictStore
+          .getState()
+          .conflicts.find(
+            (c) => c.entityType === "task" && c.entityId === task.id
+          );
+        if (latestConflict) {
+          setServerError(
+            latestConflict.message || "Sync conflict detected on this task."
+          );
+          return;
+        }
+      }
       reset(values);
       clearTaskDraftState();
     } catch (error) {
@@ -166,13 +187,30 @@ export function TaskDetailPanel({
           noValidate
         >
           <div className="space-y-4">
-            {serverError ? (
+            {serverError || taskConflict ? (
               <div
                 role="alert"
-                className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
+                className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive"
               >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
-                <span>{serverError}</span>
+                <div className="flex items-start gap-2">
+                  <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                  <span>
+                    {serverError ||
+                      taskConflict?.message ||
+                      "Sync conflict detected on this task."}
+                  </span>
+                </div>
+                {taskConflict ? (
+                  <Button
+                    type="button"
+                    variant="destructive"
+                    size="xs"
+                    onClick={() => openConflictModal(taskConflict.id)}
+                  >
+                    <GitCompare className="mr-1 h-3 w-3" />
+                    Resolve
+                  </Button>
+                ) : null}
               </div>
             ) : null}
 
@@ -287,19 +325,32 @@ export function TaskDetailPanel({
               </div>
             )}
 
-            <Button
-              type="submit"
-              disabled={isSubmitting || (!isDirty && !restoredEditValues)}
-            >
-              {isSubmitting ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                  Saving...
-                </>
-              ) : (
-                "Save changes"
-              )}
-            </Button>
+            <div className="flex items-center gap-2">
+              {taskConflict ? (
+                <Button
+                  type="button"
+                  variant="destructive"
+                  size="sm"
+                  onClick={() => openConflictModal(taskConflict.id)}
+                >
+                  <GitCompare className="mr-1.5 h-3.5 w-3.5" />
+                  Resolve
+                </Button>
+              ) : null}
+              <Button
+                type="submit"
+                disabled={isSubmitting || (!isDirty && !restoredEditValues)}
+              >
+                {isSubmitting ? (
+                  <>
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                    Saving...
+                  </>
+                ) : (
+                  "Save changes"
+                )}
+              </Button>
+            </div>
           </div>
         </form>
       </aside>

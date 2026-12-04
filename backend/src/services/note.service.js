@@ -1,6 +1,7 @@
 import {
   createNote,
   deleteNoteByIdForUser,
+  findNoteByIdForUser,
   findNotesByWorkspaceId,
   updateNoteByIdForUser,
 } from "../repositories/note.repository.js";
@@ -43,13 +44,34 @@ export async function createWorkspaceNote(workspaceId, userId, payload) {
 export async function updateWorkspaceNote(workspaceId, noteId, userId, payload) {
   await assertWorkspaceOwnership(workspaceId, userId);
   assertValidUuid(noteId, "note ID");
+  const expectedVersion =
+    payload.baseVersion !== undefined ? payload.baseVersion : null;
   const updated = await updateNoteByIdForUser(
     noteId,
     workspaceId,
     userId,
-    payload
+    payload,
+    null,
+    expectedVersion
   );
   if (!updated) {
+    if (expectedVersion !== null) {
+      const current = await findNoteByIdForUser(noteId, workspaceId, userId);
+      if (current) {
+        throw new ApiError(
+          409,
+          `Note conflict detected (your v${expectedVersion}, cloud v${current.version}).`,
+          {
+            code: "VERSION_CONFLICT",
+            entityType: "note",
+            entityId: noteId,
+            localVersion: expectedVersion,
+            serverVersion: current.version,
+            serverData: toNoteDto(current),
+          }
+        );
+      }
+    }
     throw new ApiError(404, "Note not found.");
   }
   return toNoteDto(updated);

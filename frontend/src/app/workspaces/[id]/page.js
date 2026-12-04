@@ -42,6 +42,9 @@ import { WorkflowBuilderView } from "@/features/workflow/components/WorkflowBuil
 import { WorkspaceShell } from "@/features/workspaces/components/WorkspaceShell";
 import { buildWorkspaceContext } from "@/features/workspaces/workspaceContext";
 import { useAuthStore } from "@/store/authStore";
+import { makeConflictId, useConflictStore } from "@/store/conflictStore";
+import { useSyncStatusStore } from "@/store/syncStatusStore";
+import { getLocalDb } from "@/lib/localDb";
 import { useNoteStore } from "@/store/noteStore";
 import { useTaskFilterStore } from "@/store/taskFilterStore";
 import { useTaskStore } from "@/store/taskStore";
@@ -190,7 +193,7 @@ function WorkspaceDetailContent() {
               entityId: workspaceId,
               action: "upsert",
               payload: { contextData: snapshot },
-              baseVersion: cloudVersionRef.current,
+              baseVersion: null,
             });
             lastCloudDigestRef.current = digest;
             setCloudStatus((prev) => ({ ...prev, status: "queued" }));
@@ -201,7 +204,8 @@ function WorkspaceDetailContent() {
           try {
             const res = await saveWorkspaceCloudContextRequest(
               workspaceId,
-              snapshot
+              snapshot,
+              "web"
             );
             lastCloudDigestRef.current = digest;
             const nextVersion = res?.cloudContext?.version || null;
@@ -210,6 +214,22 @@ function WorkspaceDetailContent() {
               status: "saved",
               version: nextVersion,
             });
+            const db = getLocalDb();
+            const ctxConflictId = makeConflictId(
+              user.id,
+              "context",
+              workspaceId
+            );
+            if (
+              db &&
+              useConflictStore
+                .getState()
+                .conflicts.some((c) => c.id === ctxConflictId)
+            ) {
+              await db.conflicts.delete(ctxConflictId);
+              await useConflictStore.getState().loadConflicts(user.id);
+              await useSyncStatusStore.getState().refreshPendingCounts(user.id);
+            }
           } catch (err) {
             if (isNetworkFailure(err)) {
               await enqueuePendingOperation({
@@ -219,7 +239,7 @@ function WorkspaceDetailContent() {
                 entityId: workspaceId,
                 action: "upsert",
                 payload: { contextData: snapshot },
-                baseVersion: cloudVersionRef.current,
+                baseVersion: null,
               });
               lastCloudDigestRef.current = digest;
               setCloudStatus((prev) => ({ ...prev, status: "queued" }));

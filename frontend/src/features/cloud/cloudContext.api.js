@@ -13,11 +13,13 @@ export async function getWorkspaceCloudContextRequest(workspaceId) {
 export async function saveWorkspaceCloudContextRequest(
   workspaceId,
   contextData,
-  deviceLabel = "web"
+  deviceLabel = "web",
+  baseVersion = null
 ) {
   const { data } = await api.put(`/workspaces/${workspaceId}/context`, {
     contextData,
     deviceLabel,
+    ...(typeof baseVersion === "number" ? { baseVersion } : {}),
   });
   return data;
 }

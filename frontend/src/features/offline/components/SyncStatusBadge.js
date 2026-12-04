@@ -5,17 +5,19 @@ import {
   CheckCircle2,
   Clock,
   CloudOff,
+  GitCompare,
   HardDrive,
   Loader2,
   RefreshCw,
 } from "lucide-react";
 import { runSyncEngine } from "@/features/sync/syncEngine";
 import { useAuthStore } from "@/store/authStore";
+import { useConflictStore } from "@/store/conflictStore";
 import { useSyncStatusStore } from "@/store/syncStatusStore";
 
 /**
- * Displays real-time connection, queued operation count, and manual sync/retry controls.
- * Never claims "Synced" when offline or when pending local operations exist.
+ * Displays real-time connection, queued operation count, conflict alerts, and sync controls.
+ * Never claims "Synced" when offline, conflicted, or when pending local operations exist.
  */
 export function SyncStatusBadge({ cloudVersion = null }) {
   const userId = useAuthStore((state) => state.user?.id);
@@ -23,7 +25,11 @@ export function SyncStatusBadge({ cloudVersion = null }) {
   const isSyncing = useSyncStatusStore((state) => state.isSyncing);
   const syncStatus = useSyncStatusStore((state) => state.syncStatus);
   const pendingCount = useSyncStatusStore((state) => state.pendingCount);
+  const conflictCount = useSyncStatusStore((state) => state.conflictCount);
   const lastSyncError = useSyncStatusStore((state) => state.lastSyncError);
+  const openConflictModal = useConflictStore(
+    (state) => state.openConflictModal
+  );
 
   function handleManualSync() {
     if (!userId || isSyncing || !isOnline) return;
@@ -36,6 +42,24 @@ export function SyncStatusBadge({ cloudVersion = null }) {
         <Loader2 className="h-3 w-3 animate-spin" />
         Syncing...
       </span>
+    );
+  }
+
+  if (syncStatus === "conflict" || conflictCount > 0) {
+    return (
+      <div className="inline-flex items-center gap-1.5">
+        <span className="inline-flex items-center gap-1.5 rounded-full border border-rose-500/40 bg-rose-500/10 px-2.5 py-0.5 text-[11px] font-medium text-rose-700 dark:text-rose-300">
+          <GitCompare className="h-3 w-3" />
+          Conflict ({conflictCount})
+        </span>
+        <button
+          type="button"
+          onClick={() => openConflictModal()}
+          className="inline-flex items-center gap-1 rounded-full border border-rose-500/40 bg-background px-2 py-0.5 text-[11px] font-medium text-rose-700 transition-colors hover:bg-rose-500/10 dark:text-rose-300"
+        >
+          Review
+        </button>
+      </div>
     );
   }
 

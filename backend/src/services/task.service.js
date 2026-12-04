@@ -1,6 +1,7 @@
 import {
   createTask,
   deleteTaskByIdForUser,
+  findTaskByIdForUser,
   findTasksByWorkspaceId,
   updateTaskByIdForUser,
 } from "../repositories/task.repository.js";
@@ -47,13 +48,34 @@ export async function createWorkspaceTask(workspaceId, userId, payload) {
 export async function updateWorkspaceTask(workspaceId, taskId, userId, payload) {
   await assertWorkspaceOwnership(workspaceId, userId);
   assertValidUuid(taskId, "task ID");
+  const expectedVersion =
+    payload.baseVersion !== undefined ? payload.baseVersion : null;
   const updated = await updateTaskByIdForUser(
     taskId,
     workspaceId,
     userId,
-    payload
+    payload,
+    null,
+    expectedVersion
   );
   if (!updated) {
+    if (expectedVersion !== null) {
+      const current = await findTaskByIdForUser(taskId, workspaceId, userId);
+      if (current) {
+        throw new ApiError(
+          409,
+          `Task conflict detected (your v${expectedVersion}, cloud v${current.version}).`,
+          {
+            code: "VERSION_CONFLICT",
+            entityType: "task",
+            entityId: taskId,
+            localVersion: expectedVersion,
+            serverVersion: current.version,
+            serverData: toTaskDto(current),
+          }
+        );
+      }
+    }
     throw new ApiError(404, "Task not found.");
   }
   return toTaskDto(updated);

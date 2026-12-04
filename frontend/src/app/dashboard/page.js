@@ -13,6 +13,7 @@ import {
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/BrandLogo";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
+import { ConflictNoticeBanner } from "@/features/conflicts/components/ConflictNoticeBanner";
 import { OfflineNoticeBanner } from "@/features/offline/components/OfflineNoticeBanner";
 import { SyncStatusBadge } from "@/features/offline/components/SyncStatusBadge";
 import { RecoveryBanner } from "@/features/recovery/components/RecoveryBanner";
@@ -187,6 +188,7 @@ function DashboardContent() {
 
       <main className="mx-auto max-w-6xl space-y-8 px-6 py-8">
         <OfflineNoticeBanner />
+        <ConflictNoticeBanner />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">

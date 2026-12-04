@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckSquare,
   FilterX,
+  GitCompare,
   Loader2,
   Plus,
   RefreshCw,
@@ -19,6 +20,7 @@ import {
   filterAndSortTasks,
   normalizeTaskFilters,
 } from "@/features/tasks/task.filters";
+import { useConflictStore } from "@/store/conflictStore";
 import { useTaskFilterStore } from "@/store/taskFilterStore";
 import { useTaskStore } from "@/store/taskStore";
 import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
@@ -40,6 +42,13 @@ export function TasksView({ workspaceId }) {
   const deleteTask = useTaskStore((state) => state.deleteTask);
   const selectTask = useTaskStore((state) => state.selectTask);
   const setUiPanel = useWorkspaceUiStore((state) => state.setUiPanel);
+  const conflicts = useConflictStore((state) => state.conflicts);
+  const openConflictModal = useConflictStore(
+    (state) => state.openConflictModal
+  );
+  const workspaceTaskConflict = conflicts.find(
+    (c) => c.workspaceId === workspaceId && c.entityType === "task"
+  );
 
   const savedFilters = useTaskFilterStore(
     (state) => state.filtersByWorkspace[workspaceId]
@@ -141,15 +150,28 @@ export function TasksView({ workspaceId }) {
             <AlertCircle className="h-4 w-4 shrink-0" />
             <span>{error}</span>
           </div>
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => fetchTasks(workspaceId)}
-          >
-            <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
-            Retry
-          </Button>
+          <div className="flex items-center gap-2">
+            {workspaceTaskConflict ? (
+              <Button
+                type="button"
+                variant="destructive"
+                size="sm"
+                onClick={() => openConflictModal(workspaceTaskConflict.id)}
+              >
+                <GitCompare className="mr-1.5 h-3.5 w-3.5" />
+                Resolve
+              </Button>
+            ) : null}
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => fetchTasks(workspaceId)}
+            >
+              <RefreshCw className="mr-1.5 h-3.5 w-3.5" />
+              Retry
+            </Button>
+          </div>
         </div>
       ) : null}
 

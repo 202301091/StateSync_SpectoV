@@ -28,6 +28,21 @@ export function getLocalDb() {
       syncMeta: "key, userId, workspaceId, updatedAt",
     });
 
+    // Version 2 schema: adds persistent unresolved conflict storage.
+    db.version(2).stores({
+      workspaces: "id, userId, updatedAt, lastOpenedAt",
+      tasks: "id, workspaceId, userId, status, updatedAt",
+      notes: "id, workspaceId, userId, updatedAt",
+      drafts: "key, userId, workspaceId, entityType, entityId, updatedAt",
+      workspaceContexts: "key, userId, workspaceId, updatedAt",
+      snapshots: "id, userId, workspaceId, version, createdAt",
+      pendingOperations:
+        "++seq, opId, userId, workspaceId, entityType, status, createdAt",
+      syncMeta: "key, userId, workspaceId, updatedAt",
+      conflicts:
+        "id, opId, userId, workspaceId, entityType, entityId, status, createdAt",
+    });
+
     dbInstance = db;
   }
 

@@ -13,6 +13,7 @@ import {
 import { syncOperationsRequest } from "@/features/sync/sync.api";
 import { getLocalDb } from "@/lib/localDb";
 import { useAuthStore } from "@/store/authStore";
+import { makeConflictId, useConflictStore } from "@/store/conflictStore";
 import { useNoteStore } from "@/store/noteStore";
 import { useSyncStatusStore } from "@/store/syncStatusStore";
 import { useTaskStore } from "@/store/taskStore";
@@ -158,16 +159,44 @@ async function reconcileAppliedResults(userId, batchOps, results) {
   }
 }
 
+async function buildLocalConflictData(db, queuedOp) {
+  if (queuedOp.entityType === "task") {
+    const cached = await db.tasks.get(queuedOp.entityId);
+    return {
+      ...(cached || {}),
+      ...(queuedOp.payload || {}),
+      id: queuedOp.entityId,
+      workspaceId: queuedOp.workspaceId,
+      version: queuedOp.baseVersion ?? cached?.version ?? 1,
+    };
+  }
+  if (queuedOp.entityType === "note") {
+    const cached = await db.notes.get(queuedOp.entityId);
+    return {
+      ...(cached || {}),
+      ...(queuedOp.payload || {}),
+      id: queuedOp.entityId,
+      workspaceId: queuedOp.workspaceId,
+      version: queuedOp.baseVersion ?? cached?.version ?? 1,
+    };
+  }
+  return {
+    workspaceId: queuedOp.workspaceId,
+    version: queuedOp.baseVersion ?? 1,
+    contextData: queuedOp.payload?.contextData || {},
+  };
+}
+
 async function executeSyncPass(userId, { includeFailed = false } = {}) {
   const db = getLocalDb();
   if (!db || !userId) {
-    return { status: "idle", syncedCount: 0, failedCount: 0 };
+    return { status: "idle", syncedCount: 0, failedCount: 0, conflictCount: 0 };
   }
 
   if (isNavigatorOffline()) {
     useSyncStatusStore.getState().setOnline(false);
     await useSyncStatusStore.getState().refreshPendingCounts(userId);
-    return { status: "offline", syncedCount: 0, failedCount: 0 };
+    return { status: "offline", syncedCount: 0, failedCount: 0, conflictCount: 0 };
   }
 
   const allOps = await listPendingOperationsForUser(userId);
@@ -179,7 +208,7 @@ async function executeSyncPass(userId, { includeFailed = false } = {}) {
 
   if (queue.length === 0) {
     await useSyncStatusStore.getState().refreshPendingCounts(userId);
-    return { status: "empty", syncedCount: 0, failedCount: 0 };
+    return { status: "empty", syncedCount: 0, failedCount: 0, conflictCount: 0 };
   }
 
   const syncStore = useSyncStatusStore.getState();
@@ -187,6 +216,7 @@ async function executeSyncPass(userId, { includeFailed = false } = {}) {
 
   let syncedCount = 0;
   let failedCount = 0;
+  let conflictCount = 0;
   let firstErrorMessage = "";
 
   try {
@@ -211,6 +241,7 @@ async function executeSyncPass(userId, { includeFailed = false } = {}) {
       const results = Array.isArray(response?.results) ? response.results : [];
       const opByOpId = new Map(chunk.map((op) => [op.opId, op]));
       const confirmedSeqs = [];
+      const detectedConflicts = [];
 
       await reconcileAppliedResults(userId, chunk, results);
 
@@ -224,6 +255,32 @@ async function executeSyncPass(userId, { includeFailed = false } = {}) {
         ) {
           confirmedSeqs.push(queuedOp.seq);
           syncedCount += 1;
+        } else if (result.status === "conflict") {
+          conflictCount += 1;
+          confirmedSeqs.push(queuedOp.seq);
+          const localData = await buildLocalConflictData(db, queuedOp);
+          const targetEntityId =
+            queuedOp.entityId ||
+            result.entityId ||
+            queuedOp.workspaceId;
+          detectedConflicts.push({
+            id: makeConflictId(userId, queuedOp.entityType, targetEntityId),
+            opId: queuedOp.opId,
+            userId,
+            workspaceId: queuedOp.workspaceId,
+            entityType: queuedOp.entityType,
+            entityId: targetEntityId,
+            action: queuedOp.action,
+            localVersion: result.localVersion ?? queuedOp.baseVersion ?? 1,
+            serverVersion: result.serverVersion,
+            localData,
+            localPayload: queuedOp.payload || {},
+            serverData: result.serverData,
+            message:
+              result.message ||
+              "Conflict detected: cloud copy was modified on another device.",
+            createdAt: new Date().toISOString(),
+          });
         } else {
           failedCount += 1;
           const errMsg =
@@ -237,6 +294,12 @@ async function executeSyncPass(userId, { includeFailed = false } = {}) {
             lastError: errMsg,
           });
         }
+      }
+
+      if (detectedConflicts.length > 0) {
+        await useConflictStore
+          .getState()
+          .recordConflicts(userId, detectedConflicts);
       }
 
       if (confirmedSeqs.length > 0) {
@@ -253,9 +316,15 @@ async function executeSyncPass(userId, { includeFailed = false } = {}) {
     useSyncStatusStore.getState().setOnline(true);
 
     return {
-      status: failedCount > 0 ? "partial_failure" : "synced",
+      status:
+        conflictCount > 0
+          ? "conflict"
+          : failedCount > 0
+          ? "partial_failure"
+          : "synced",
       syncedCount,
       failedCount,
+      conflictCount,
       error: firstErrorMessage,
     };
   } catch (error) {

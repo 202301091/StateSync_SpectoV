@@ -21,6 +21,7 @@ import {
   updateTaskRequest,
 } from "@/features/tasks/task.api";
 import { useAuthStore } from "@/store/authStore";
+import { makeConflictId, useConflictStore } from "@/store/conflictStore";
 
 function getUserId() {
   return useAuthStore.getState().user?.id || null;
@@ -211,7 +212,12 @@ export const useTaskStore = create((set, get) => ({
     }
 
     try {
-      const response = await updateTaskRequest(workspaceId, taskId, payload);
+      const response = await updateTaskRequest(workspaceId, taskId, {
+        ...payload,
+        ...(typeof existingTask?.version === "number"
+          ? { baseVersion: existingTask.version }
+          : {}),
+      });
       set((state) => ({
         tasks: state.tasks.map((task) =>
           task.id === taskId ? response.task : task
@@ -228,6 +234,39 @@ export const useTaskStore = create((set, get) => ({
     } catch (error) {
       if (isNetworkFailure(error)) {
         return commitOfflineUpdate();
+      }
+      if (
+        error?.response?.status === 409 &&
+        error?.response?.data?.details?.code === "VERSION_CONFLICT" &&
+        userId
+      ) {
+        const details = error.response.data.details;
+        const conflictId = makeConflictId(userId, "task", taskId);
+        await useConflictStore.getState().recordConflicts(userId, [
+          {
+            id: conflictId,
+            opId: `rest_task_${Date.now()}`,
+            workspaceId,
+            entityType: "task",
+            entityId: taskId,
+            action: "update",
+            localVersion: details.localVersion,
+            serverVersion: details.serverVersion,
+            localData: {
+              ...(existingTask || {}),
+              ...payload,
+              id: taskId,
+              workspaceId,
+              version: details.localVersion,
+            },
+            localPayload: payload,
+            serverData: details.serverData,
+            message: error.response.data.message,
+          },
+        ]);
+        useConflictStore.getState().openConflictModal(conflictId);
+        set({ pendingOperation: null, error: error.response.data.message });
+        return null;
       }
       set({ pendingOperation: null });
       throw error;

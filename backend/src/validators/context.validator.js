@@ -14,4 +14,5 @@ export const upsertContextBodySchema = z.object({
     .max(100)
     .optional()
     .default("web"),
+  baseVersion: z.number().int().min(0).nullable().optional(),
 });

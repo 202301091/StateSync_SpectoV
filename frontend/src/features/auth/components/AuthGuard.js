@@ -3,6 +3,7 @@
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { Loader2 } from "lucide-react";
+import { ConflictResolutionModal } from "@/features/conflicts/components/ConflictResolutionModal";
 import {
   registerConnectivityHandler,
   registerUnauthorizedHandler,
@@ -12,6 +13,7 @@ import {
   runSyncEngine,
 } from "@/features/sync/syncEngine";
 import { useAuthStore } from "@/store/authStore";
+import { useConflictStore } from "@/store/conflictStore";
 import { resetFeatureStores } from "@/store/sessionReset";
 import { useSyncStatusStore } from "@/store/syncStatusStore";
 
@@ -84,6 +86,7 @@ export function AuthGuard({ children }) {
   useEffect(() => {
     if (!user?.id) return;
     let active = true;
+    useConflictStore.getState().loadConflicts(user.id);
     refreshPendingCounts(user.id).then(({ pendingCount, failedCount }) => {
       if (!active) return;
       const isBrowserOnline =
@@ -114,5 +117,10 @@ export function AuthGuard({ children }) {
     );
   }
 
-  return children;
+  return (
+    <>
+      {children}
+      <ConflictResolutionModal />
+    </>
+  );
 }

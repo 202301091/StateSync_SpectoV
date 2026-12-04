@@ -3,6 +3,7 @@ import {
   findLatestContextByUser,
   upsertWorkspaceContext,
 } from "../repositories/context.repository.js";
+import { ApiError } from "../utils/ApiError.js";
 import { assertWorkspaceOwnership } from "../utils/ownership.js";
 
 const SENSITIVE_KEYS = new Set([
@@ -48,12 +49,32 @@ export async function getWorkspaceCloudContext(workspaceId, userId) {
 export async function saveWorkspaceCloudContext(workspaceId, userId, payload) {
   await assertWorkspaceOwnership(workspaceId, userId);
   const cleanContext = stripSensitiveFields(payload.contextData);
+  const expectedVersion =
+    payload.baseVersion !== undefined ? payload.baseVersion : null;
   const saved = await upsertWorkspaceContext({
     userId,
     workspaceId,
     contextData: { ...cleanContext, workspaceId },
     deviceLabel: payload.deviceLabel || "web",
+    expectedVersion,
   });
+  if (!saved && expectedVersion !== null) {
+    const current = await findContextByWorkspaceAndUser(workspaceId, userId);
+    if (current) {
+      throw new ApiError(
+        409,
+        `Workspace context conflict detected (your v${expectedVersion}, cloud v${current.version}).`,
+        {
+          code: "VERSION_CONFLICT",
+          entityType: "context",
+          entityId: workspaceId,
+          localVersion: expectedVersion,
+          serverVersion: current.version,
+          serverData: toCloudContextDto(current),
+        }
+      );
+    }
+  }
   return toCloudContextDto(saved);
 }
 

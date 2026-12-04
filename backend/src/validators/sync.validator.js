@@ -12,6 +12,7 @@ export const syncOperationSchema = z.object({
   action: z.enum(["create", "update", "delete", "upsert"]),
   payload: z.record(z.any()).optional().default({}),
   baseVersion: z.number().int().min(0).nullable().optional(),
+  force: z.boolean().optional().default(false),
   clientTimestamp: z.string().optional(),
 });
 

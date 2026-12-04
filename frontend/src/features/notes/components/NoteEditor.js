@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  GitCompare,
   HardDrive,
   Loader2,
   RotateCcw,
@@ -15,6 +16,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { computeTextStats } from "@/features/notes/note.schema";
+import { useConflictStore } from "@/store/conflictStore";
 
 const AUTOSAVE_DEBOUNCE_MS = 800;
 
@@ -35,6 +37,13 @@ export function NoteEditor({
 }) {
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [isDeleting, setIsDeleting] = useState(false);
+  const conflicts = useConflictStore((state) => state.conflicts);
+  const openConflictModal = useConflictStore(
+    (state) => state.openConflictModal
+  );
+  const noteConflict = note
+    ? conflicts.find((c) => c.entityType === "note" && c.entityId === note.id)
+    : null;
 
   const activeTitle = draft ? draft.title : note?.title || "";
   const activeContent = draft ? draft.content : note?.content || "";
@@ -103,10 +112,12 @@ export function NoteEditor({
               <Clock className="h-3.5 w-3.5" />
               Unsaved draft (autosaving...)
             </span>
-          ) : effectiveStatus === "error" ? (
+          ) : effectiveStatus === "error" || noteConflict ? (
             <span className="inline-flex items-center gap-1.5 text-destructive">
               <AlertCircle className="h-3.5 w-3.5" />
-              Save failed — draft kept locally
+              {noteConflict
+                ? "Sync conflict detected"
+                : "Save failed — draft kept locally"}
             </span>
           ) : effectiveStatus === "saved_locally" ? (
             <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
@@ -134,6 +145,18 @@ export function NoteEditor({
         </div>
 
         <div className="flex items-center gap-2">
+          {noteConflict ? (
+            <Button
+              type="button"
+              variant="destructive"
+              size="xs"
+              onClick={() => openConflictModal(noteConflict.id)}
+            >
+              <GitCompare className="mr-1 h-3 w-3" />
+              Resolve
+            </Button>
+          ) : null}
+
           {hasUnsavedDraft ? (
             <>
               <Button
@@ -194,13 +217,29 @@ export function NoteEditor({
         </div>
       </div>
 
-      {saveError ? (
+      {saveError || noteConflict ? (
         <div
           role="alert"
-          className="mx-4 mt-3 flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
+          className="mx-4 mt-3 flex flex-wrap items-center justify-between gap-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-xs text-destructive"
         >
-          <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-          <span>{saveError}</span>
+          <div className="flex items-start gap-2">
+            <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+            <span>
+              {saveError ||
+                noteConflict?.message ||
+                "Sync conflict detected — choose which version to keep."}
+            </span>
+          </div>
+          {noteConflict ? (
+            <Button
+              type="button"
+              variant="destructive"
+              size="xs"
+              onClick={() => openConflictModal(noteConflict.id)}
+            >
+              Resolve
+            </Button>
+          ) : null}
         </div>
       ) : null}
 

@@ -1,8 +1,12 @@
 import { pool } from "../db/pool.js";
-import { upsertWorkspaceContext } from "../repositories/context.repository.js";
+import {
+  findContextByWorkspaceAndUser,
+  upsertWorkspaceContext,
+} from "../repositories/context.repository.js";
 import {
   createNote,
   deleteNoteByIdForUser,
+  findNoteByIdForUser,
   updateNoteByIdForUser,
 } from "../repositories/note.repository.js";
 import {
@@ -12,6 +16,7 @@ import {
 import {
   createTask,
   deleteTaskByIdForUser,
+  findTaskByIdForUser,
   updateTaskByIdForUser,
 } from "../repositories/task.repository.js";
 import { findWorkspaceByIdForUser } from "../repositories/workspace.repository.js";
@@ -48,7 +53,56 @@ function assertUuidOrThrow(schema, value, label) {
   }
 }
 
-async function applyTaskOperation(userId, op, client) {
+function getEntityChainKey(op) {
+  const targetId =
+    op.entityType === "context"
+      ? op.workspaceId
+      : op.entityId || op.workspaceId;
+  return `${op.entityType}:${targetId}`;
+}
+
+function resolveExpectedVersion(op, batchVersionChain) {
+  if (op.force || op.baseVersion === undefined || op.baseVersion === null) {
+    return null;
+  }
+  const chain = batchVersionChain.get(getEntityChainKey(op));
+  if (chain && !chain.conflicted && op.baseVersion === chain.initialBaseVersion) {
+    return chain.currentVersion;
+  }
+  return op.baseVersion;
+}
+
+function recordBatchChainSuccess(op, newVersion, batchVersionChain) {
+  if (typeof newVersion !== "number") return;
+  const key = getEntityChainKey(op);
+  const existing = batchVersionChain.get(key);
+  if (existing) {
+    existing.currentVersion = newVersion;
+  } else {
+    batchVersionChain.set(key, {
+      initialBaseVersion:
+        op.action === "create" ? 1 : op.baseVersion ?? newVersion,
+      currentVersion: newVersion,
+      conflicted: false,
+    });
+  }
+}
+
+function markBatchChainConflict(op, batchVersionChain) {
+  const key = getEntityChainKey(op);
+  const existing = batchVersionChain.get(key);
+  if (existing) {
+    existing.conflicted = true;
+  } else {
+    batchVersionChain.set(key, {
+      initialBaseVersion: op.baseVersion ?? null,
+      currentVersion: null,
+      conflicted: true,
+    });
+  }
+}
+
+async function applyTaskOperation(userId, op, client, expectedVersion) {
   if (op.action === "create") {
     if (op.entityId) {
       assertUuidOrThrow(taskUuidSchema, op.entityId, "task ID");
@@ -85,9 +139,29 @@ async function applyTaskOperation(userId, op, client) {
       op.workspaceId,
       userId,
       payload,
-      client
+      client,
+      expectedVersion
     );
     if (!updated) {
+      if (expectedVersion !== null) {
+        const current = await findTaskByIdForUser(
+          op.entityId,
+          op.workspaceId,
+          userId,
+          client
+        );
+        if (current) {
+          return {
+            conflict: true,
+            localVersion: op.baseVersion ?? expectedVersion,
+            serverVersion: current.version,
+            serverData: toTaskDto(current),
+            message: `Task was modified on another device (local v${
+              op.baseVersion ?? expectedVersion
+            } vs cloud v${current.version}).`,
+          };
+        }
+      }
       throw new ApiError(404, "Task not found.");
     }
     return { entityId: updated.id, entity: toTaskDto(updated) };
@@ -110,7 +184,7 @@ async function applyTaskOperation(userId, op, client) {
   throw new ApiError(400, `Unsupported action '${op.action}' for task.`);
 }
 
-async function applyNoteOperation(userId, op, client) {
+async function applyNoteOperation(userId, op, client, expectedVersion) {
   if (op.action === "create") {
     if (op.entityId) {
       assertUuidOrThrow(noteUuidSchema, op.entityId, "note ID");
@@ -145,9 +219,29 @@ async function applyNoteOperation(userId, op, client) {
       op.workspaceId,
       userId,
       payload,
-      client
+      client,
+      expectedVersion
     );
     if (!updated) {
+      if (expectedVersion !== null) {
+        const current = await findNoteByIdForUser(
+          op.entityId,
+          op.workspaceId,
+          userId,
+          client
+        );
+        if (current) {
+          return {
+            conflict: true,
+            localVersion: op.baseVersion ?? expectedVersion,
+            serverVersion: current.version,
+            serverData: toNoteDto(current),
+            message: `Note was modified on another device (local v${
+              op.baseVersion ?? expectedVersion
+            } vs cloud v${current.version}).`,
+          };
+        }
+      }
       throw new ApiError(404, "Note not found.");
     }
     return { entityId: updated.id, entity: toNoteDto(updated) };
@@ -170,7 +264,7 @@ async function applyNoteOperation(userId, op, client) {
   throw new ApiError(400, `Unsupported action '${op.action}' for note.`);
 }
 
-async function applyContextOperation(userId, op, client) {
+async function applyContextOperation(userId, op, client, expectedVersion) {
   if (op.action !== "upsert" && op.action !== "update") {
     throw new ApiError(400, `Unsupported action '${op.action}' for context.`);
   }
@@ -186,13 +280,32 @@ async function applyContextOperation(userId, op, client) {
       workspaceId: op.workspaceId,
       contextData: { ...cleanContext, workspaceId: op.workspaceId },
       deviceLabel: payload.deviceLabel || "web",
+      expectedVersion,
     },
     client
   );
+  if (!saved && expectedVersion !== null) {
+    const current = await findContextByWorkspaceAndUser(
+      op.workspaceId,
+      userId,
+      client
+    );
+    if (current) {
+      return {
+        conflict: true,
+        localVersion: op.baseVersion ?? expectedVersion,
+        serverVersion: current.version,
+        serverData: toCloudContextDto(current),
+        message: `Workspace context was updated elsewhere (local v${
+          op.baseVersion ?? expectedVersion
+        } vs cloud v${current.version}).`,
+      };
+    }
+  }
   return { entityId: saved.id, entity: toCloudContextDto(saved) };
 }
 
-async function applySingleOperation(userId, op) {
+async function applySingleOperation(userId, op, batchVersionChain) {
   const client = await pool.connect();
 
   try {
@@ -228,15 +341,38 @@ async function applySingleOperation(userId, op) {
       };
     }
 
+    const expectedVersion = resolveExpectedVersion(op, batchVersionChain);
+
     let applied;
     if (op.entityType === "task") {
-      applied = await applyTaskOperation(userId, op, client);
+      applied = await applyTaskOperation(userId, op, client, expectedVersion);
     } else if (op.entityType === "note") {
-      applied = await applyNoteOperation(userId, op, client);
+      applied = await applyNoteOperation(userId, op, client, expectedVersion);
     } else if (op.entityType === "context") {
-      applied = await applyContextOperation(userId, op, client);
+      applied = await applyContextOperation(
+        userId,
+        op,
+        client,
+        expectedVersion
+      );
     } else {
       throw new ApiError(400, `Unsupported entityType '${op.entityType}'.`);
+    }
+
+    if (applied?.conflict) {
+      await client.query("ROLLBACK");
+      markBatchChainConflict(op, batchVersionChain);
+      return {
+        opId: op.opId,
+        entityType: op.entityType,
+        entityId: op.entityId || applied.serverData?.id || null,
+        action: op.action,
+        status: "conflict",
+        localVersion: applied.localVersion,
+        serverVersion: applied.serverVersion,
+        serverData: applied.serverData,
+        message: applied.message,
+      };
     }
 
     const sanitizedPayload =
@@ -262,6 +398,8 @@ async function applySingleOperation(userId, op) {
     );
 
     await client.query("COMMIT");
+
+    recordBatchChainSuccess(op, applied.entity?.version, batchVersionChain);
 
     return {
       opId: op.opId,
@@ -297,22 +435,26 @@ async function applySingleOperation(userId, op) {
  */
 export async function processSyncBatch(userId, operations) {
   const results = [];
+  const batchVersionChain = new Map();
   const summary = {
     total: operations.length,
     applied: 0,
     duplicateSkipped: 0,
+    conflicts: 0,
     failed: 0,
     rejected: 0,
   };
 
   for (const op of operations) {
-    const result = await applySingleOperation(userId, op);
+    const result = await applySingleOperation(userId, op, batchVersionChain);
     results.push(result);
 
     if (result.status === "applied") {
       summary.applied += 1;
     } else if (result.status === "duplicate_skipped") {
       summary.duplicateSkipped += 1;
+    } else if (result.status === "conflict") {
+      summary.conflicts += 1;
     } else if (result.status === "rejected") {
       summary.rejected += 1;
     } else {

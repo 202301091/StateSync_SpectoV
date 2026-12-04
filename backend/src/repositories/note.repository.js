@@ -79,18 +79,26 @@ export async function updateNoteByIdForUser(
   workspaceId,
   userId,
   { title, content },
-  dbClient = null
+  dbClient = null,
+  expectedVersion = null
 ) {
   const run = getRunner(dbClient);
+  const params = [noteId, workspaceId, userId, title ?? null, content ?? null];
+  let versionClause = "";
+  if (expectedVersion !== null && expectedVersion !== undefined) {
+    params.push(expectedVersion);
+    versionClause = ` AND version = $${params.length}`;
+  }
+
   const { rows } = await run(
     `UPDATE notes
      SET title = COALESCE($4, title),
          content = COALESCE($5, content),
          version = version + 1,
          updated_at = NOW()
-     WHERE id = $1 AND workspace_id = $2 AND user_id = $3
+     WHERE id = $1 AND workspace_id = $2 AND user_id = $3${versionClause}
      RETURNING ${NOTE_COLUMNS}`,
-    [noteId, workspaceId, userId, title ?? null, content ?? null]
+    params
   );
   return rows[0] || null;
 }
