@@ -18,6 +18,7 @@ import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
 export function WorkspaceShell({
   workspace,
   workspaces,
+  cloudStatus = null,
   onSelectWorkspace,
   onSelectTab,
   children,
@@ -98,6 +99,14 @@ export function WorkspaceShell({
             {isOfflineSession ? (
               <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
                 Local Cache
+              </span>
+            ) : cloudStatus?.status === "saving" ? (
+              <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground">
+                Saving cloud context...
+              </span>
+            ) : cloudStatus?.status === "saved" ? (
+              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
+                Cloud saved {cloudStatus.version ? `(v${cloudStatus.version})` : ""}
               </span>
             ) : null}
             <div className="hidden text-right text-xs md:block">

@@ -1,7 +1,7 @@
 import { query } from "../db/pool.js";
 
 const WORKSPACE_COLUMNS = `
-  id, user_id, name, description, last_opened_at, created_at, updated_at
+  id, user_id, name, description, version, last_opened_at, created_at, updated_at
 `;
 
 export async function findWorkspacesByUserId(userId) {
@@ -45,6 +45,7 @@ export async function updateWorkspaceByIdForUser(
     `UPDATE workspaces
      SET name = COALESCE($3, name),
          description = COALESCE($4, description),
+         version = version + 1,
          updated_at = NOW()
      WHERE id = $1 AND user_id = $2
      RETURNING ${WORKSPACE_COLUMNS}`,

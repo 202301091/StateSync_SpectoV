@@ -19,6 +19,7 @@ function toTaskDto(row) {
     description: row.description,
     status: row.status,
     priority: row.priority,
+    version: row.version,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
   };

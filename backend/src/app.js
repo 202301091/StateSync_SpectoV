@@ -5,6 +5,7 @@ import cookieParser from "cookie-parser";
 import { env } from "./config/env.js";
 import healthRoutes from "./routes/health.routes.js";
 import authRoutes from "./routes/auth.routes.js";
+import recoveryRoutes from "./routes/recovery.routes.js";
 import workspaceRoutes from "./routes/workspace.routes.js";
 import { errorHandler, notFoundHandler } from "./middleware/error.middleware.js";
 
@@ -22,6 +23,7 @@ app.use(cookieParser());
 
 app.use("/api/v1/health", healthRoutes);
 app.use("/api/v1/auth", authRoutes);
+app.use("/api/v1/recovery", recoveryRoutes);
 app.use("/api/v1/workspaces", workspaceRoutes);
 
 app.use(notFoundHandler);

@@ -8,6 +8,10 @@ import {
   saveLocalDraft,
 } from "@/features/localPersistence/localRepository";
 import { getLocalDb, makeContextKey } from "@/lib/localDb";
+import {
+  getLatestCloudContextRequest,
+  getWorkspaceCloudContextRequest,
+} from "@/features/cloud/cloudContext.api";
 import { getWorkspaceRequest } from "@/features/workspaces/workspace.api";
 import { hasMeaningfulContext } from "@/features/workspaces/workspaceContext";
 import { useNoteStore } from "@/store/noteStore";
@@ -75,49 +79,133 @@ export async function verifyWorkspaceAccess(userId, workspaceId) {
   }
 }
 
+function selectFresherContext({
+  localContext,
+  localUpdatedAt,
+  cloudRow,
+}) {
+  const cloudContext = sanitizeRecoveryContext(cloudRow?.contextData);
+  const localValid = localContext && hasMeaningfulContext(localContext);
+  const cloudValid = cloudContext && hasMeaningfulContext(cloudContext);
+
+  const localTime = localValid
+    ? new Date(localUpdatedAt || localContext.savedAt || 0).getTime()
+    : 0;
+  const cloudTime = cloudValid
+    ? new Date(cloudRow?.updatedAt || cloudContext.savedAt || 0).getTime()
+    : 0;
+
+  if (cloudValid && cloudTime > localTime) {
+    return {
+      context: cloudContext,
+      source: "cloud",
+      updatedAt: cloudRow.updatedAt || cloudContext.savedAt,
+      workspaceName: cloudRow.workspaceName,
+      version: cloudRow.version,
+    };
+  }
+
+  if (localValid) {
+    return {
+      context: localContext,
+      source: "local",
+      updatedAt: localUpdatedAt || localContext.savedAt,
+    };
+  }
+
+  if (cloudValid) {
+    return {
+      context: cloudContext,
+      source: "cloud",
+      updatedAt: cloudRow.updatedAt || cloudContext.savedAt,
+      workspaceName: cloudRow.workspaceName,
+      version: cloudRow.version,
+    };
+  }
+
+  return null;
+}
+
 /**
- * Locate the most recent meaningful recoverable session for the active user.
+ * Locate the most recent meaningful recoverable session for the active user,
+ * comparing local IndexedDB and PostgreSQL cloud timestamps.
  */
 export async function findLatestRecoverableSession(userId) {
   if (!userId) return null;
 
   const latestRow = await getLatestWorkspaceContextForUser(userId);
-  const context = sanitizeRecoveryContext(latestRow?.context);
-  if (!context || !hasMeaningfulContext(context)) {
-    return null;
+  const localContext = sanitizeRecoveryContext(latestRow?.context);
+
+  let cloudRow = null;
+  try {
+    const res = await getLatestCloudContextRequest();
+    cloudRow = res?.cloudContext || null;
+  } catch {
+    // Offline or unreachable server: rely on local IndexedDB safely.
   }
+
+  const chosen = selectFresherContext({
+    localContext,
+    localUpdatedAt: latestRow?.updatedAt,
+    cloudRow,
+  });
+
+  if (!chosen) return null;
 
   const [workspaces, drafts] = await Promise.all([
     getCachedWorkspaces(userId),
     getLocalDrafts(userId),
   ]);
 
-  const workspace = workspaces.find((w) => w.id === context.workspaceId);
+  const workspace = workspaces.find(
+    (w) => w.id === chosen.context.workspaceId
+  );
   const workspaceDraftCount = drafts.filter(
-    (d) => d.workspaceId === context.workspaceId
+    (d) => d.workspaceId === chosen.context.workspaceId
   ).length;
 
   return {
-    workspaceId: context.workspaceId,
-    workspaceName: workspace?.name || "Previous Workspace",
-    context,
+    workspaceId: chosen.context.workspaceId,
+    workspaceName:
+      chosen.workspaceName || workspace?.name || "Previous Workspace",
+    context: chosen.context,
+    source: chosen.source,
+    cloudVersion: chosen.version || null,
     unsavedDraftCount:
-      workspaceDraftCount + (context.taskContext?.unsavedTaskDraft ? 1 : 0),
-    updatedAt: latestRow.updatedAt || context.savedAt,
+      workspaceDraftCount +
+      (chosen.context.taskContext?.unsavedTaskDraft ? 1 : 0) +
+      (chosen.source === "cloud"
+        ? chosen.context.drafts?.noteDrafts?.length || 0
+        : 0),
+    updatedAt: chosen.updatedAt,
   };
 }
 
 /**
- * Check whether a specific workspace has a meaningful saved context waiting in IndexedDB.
+ * Check whether a specific workspace has a meaningful saved context waiting in
+ * local IndexedDB or cloud PostgreSQL, returning whichever is newer.
  */
 export async function findWorkspaceRecoverableContext(userId, workspaceId) {
   if (!userId || !workspaceId) return null;
-  const raw = await getWorkspaceContextLocally(userId, workspaceId);
-  const context = sanitizeRecoveryContext(raw);
-  if (!context || !hasMeaningfulContext(context)) {
-    return null;
+
+  const rawLocal = await getWorkspaceContextLocally(userId, workspaceId);
+  const localContext = sanitizeRecoveryContext(rawLocal);
+
+  let cloudRow = null;
+  try {
+    const res = await getWorkspaceCloudContextRequest(workspaceId);
+    cloudRow = res?.cloudContext || null;
+  } catch {
+    // Offline: rely on local IndexedDB only.
   }
-  return context;
+
+  const chosen = selectFresherContext({
+    localContext,
+    localUpdatedAt: localContext?.savedAt,
+    cloudRow,
+  });
+
+  return chosen?.context || null;
 }
 
 /**

@@ -15,6 +15,7 @@ function toWorkspaceDto(row) {
     userId: row.user_id,
     name: row.name,
     description: row.description,
+    version: row.version,
     lastOpenedAt: row.last_opened_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,

@@ -1,6 +1,6 @@
 "use client";
 
-import { Suspense, useEffect, useState } from "react";
+import { Suspense, useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import {
@@ -22,6 +22,7 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
+import { saveWorkspaceCloudContextRequest } from "@/features/cloud/cloudContext.api";
 import { saveWorkspaceContextLocally } from "@/features/localPersistence/localRepository";
 import { NotesView } from "@/features/notes/components/NotesView";
 import { RecoveryBanner } from "@/features/recovery/components/RecoveryBanner";
@@ -84,6 +85,11 @@ function WorkspaceDetailContent() {
   const [recoveryReady, setRecoveryReady] = useState(false);
   const [isResuming, setIsResuming] = useState(false);
   const [recoveryError, setRecoveryError] = useState("");
+  const [cloudStatus, setCloudStatus] = useState({
+    status: "idle",
+    version: null,
+  });
+  const lastCloudDigestRef = useRef("");
 
   useEffect(() => {
     if (workspaceId) {
@@ -154,11 +160,39 @@ function WorkspaceDetailContent() {
       return undefined;
     }
 
-    let timerId = null;
+    let localTimerId = null;
+    let cloudTimerId = null;
+
     const scheduleContextPersist = () => {
-      if (timerId) clearTimeout(timerId);
-      timerId = setTimeout(() => {
-        saveWorkspaceContextLocally(user.id, buildWorkspaceContext(workspaceId));
+      if (localTimerId) clearTimeout(localTimerId);
+      localTimerId = setTimeout(() => {
+        const snapshot = buildWorkspaceContext(workspaceId);
+        saveWorkspaceContextLocally(user.id, snapshot);
+
+        if (cloudTimerId) clearTimeout(cloudTimerId);
+        cloudTimerId = setTimeout(async () => {
+          if (typeof navigator !== "undefined" && navigator.onLine === false) {
+            return;
+          }
+          const digest = JSON.stringify({ ...snapshot, savedAt: undefined });
+          if (digest === lastCloudDigestRef.current) {
+            return;
+          }
+          setCloudStatus((prev) => ({ ...prev, status: "saving" }));
+          try {
+            const res = await saveWorkspaceCloudContextRequest(
+              workspaceId,
+              snapshot
+            );
+            lastCloudDigestRef.current = digest;
+            setCloudStatus({
+              status: "saved",
+              version: res?.cloudContext?.version || null,
+            });
+          } catch {
+            setCloudStatus((prev) => ({ ...prev, status: "error" }));
+          }
+        }, 1200);
       }, 250);
     };
 
@@ -173,7 +207,8 @@ function WorkspaceDetailContent() {
     ];
 
     return () => {
-      if (timerId) clearTimeout(timerId);
+      if (localTimerId) clearTimeout(localTimerId);
+      if (cloudTimerId) clearTimeout(cloudTimerId);
       unsubs.forEach((unsub) => unsub());
     };
   }, [recoveryReady, user?.id, workspaceId, activeWorkspace?.id]);
@@ -278,6 +313,7 @@ function WorkspaceDetailContent() {
     <WorkspaceShell
       workspace={activeWorkspace}
       workspaces={workspaces}
+      cloudStatus={cloudStatus}
       onSelectWorkspace={handleSelectWorkspace}
       onSelectTab={handleSelectTab}
     >

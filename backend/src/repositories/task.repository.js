@@ -1,7 +1,7 @@
 import { query } from "../db/pool.js";
 
 const TASK_COLUMNS = `
-  id, workspace_id, user_id, title, description, status, priority, created_at, updated_at
+  id, workspace_id, user_id, title, description, status, priority, version, created_at, updated_at
 `;
 
 export async function findTasksByWorkspaceId(workspaceId, userId) {
@@ -44,6 +44,7 @@ export async function updateTaskByIdForUser(
          description = COALESCE($5, description),
          status = COALESCE($6, status),
          priority = COALESCE($7, priority),
+         version = version + 1,
          updated_at = NOW()
      WHERE id = $1 AND workspace_id = $2 AND user_id = $3
      RETURNING ${TASK_COLUMNS}`,
