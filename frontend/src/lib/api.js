@@ -9,6 +9,7 @@ export const api = axios.create({
 });
 
 let onUnauthorized = null;
+let onConnectivityChange = null;
 
 /**
  * Register a callback invoked when a protected API request returns 401.
@@ -17,16 +18,36 @@ export function registerUnauthorizedHandler(handler) {
   onUnauthorized = handler;
 }
 
+/**
+ * Register a callback notified when API calls observe online/network-error state.
+ */
+export function registerConnectivityHandler(handler) {
+  onConnectivityChange = handler;
+}
+
 const AUTH_PUBLIC_PATHS = ["/auth/login", "/auth/signup", "/auth/me", "/auth/logout"];
 
 api.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    if (typeof onConnectivityChange === "function") {
+      onConnectivityChange(true);
+    }
+    return response;
+  },
   (error) => {
     const status = error?.response?.status;
     const requestUrl = error?.config?.url || "";
     const isAuthEndpoint = AUTH_PUBLIC_PATHS.some((path) =>
       requestUrl.includes(path)
     );
+
+    if (!error?.response && error?.code !== "ERR_CANCELED") {
+      if (typeof onConnectivityChange === "function") {
+        onConnectivityChange(false);
+      }
+    } else if (error?.response && typeof onConnectivityChange === "function") {
+      onConnectivityChange(true);
+    }
 
     if (status === 401 && !isAuthEndpoint && typeof onUnauthorized === "function") {
       onUnauthorized();

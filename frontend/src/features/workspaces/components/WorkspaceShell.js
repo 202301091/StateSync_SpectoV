@@ -6,6 +6,8 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, LogOut, Menu } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Button, buttonVariants } from "@/components/ui/button";
+import { OfflineNoticeBanner } from "@/features/offline/components/OfflineNoticeBanner";
+import { SyncStatusBadge } from "@/features/offline/components/SyncStatusBadge";
 import { WorkspaceSidebar } from "@/features/workspaces/components/WorkspaceSidebar";
 import { WorkspaceTabs } from "@/features/workspaces/components/WorkspaceTabs";
 import { useAuthStore } from "@/store/authStore";
@@ -25,7 +27,6 @@ export function WorkspaceShell({
 }) {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
-  const isOfflineSession = useAuthStore((state) => state.isOfflineSession);
   const logout = useAuthStore((state) => state.logout);
   const setMobileSidebarOpen = useWorkspaceUiStore(
     (state) => state.setMobileSidebarOpen
@@ -96,19 +97,7 @@ export function WorkspaceShell({
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
-            {isOfflineSession ? (
-              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                Local Cache
-              </span>
-            ) : cloudStatus?.status === "saving" ? (
-              <span className="rounded-full border border-border bg-muted px-2.5 py-0.5 text-[11px] text-muted-foreground">
-                Saving cloud context...
-              </span>
-            ) : cloudStatus?.status === "saved" ? (
-              <span className="rounded-full border border-emerald-500/30 bg-emerald-500/10 px-2.5 py-0.5 text-[11px] font-medium text-emerald-700 dark:text-emerald-400">
-                Cloud saved {cloudStatus.version ? `(v${cloudStatus.version})` : ""}
-              </span>
-            ) : null}
+            <SyncStatusBadge cloudVersion={cloudStatus?.version} />
             <div className="hidden text-right text-xs md:block">
               <p className="font-medium text-foreground">{user?.name}</p>
               <p className="text-muted-foreground">{user?.email}</p>
@@ -139,6 +128,7 @@ export function WorkspaceShell({
 
         <main className="min-w-0 flex-1 px-4 py-6 sm:px-8">
           <div className="mx-auto max-w-5xl space-y-6">
+            <OfflineNoticeBanner />
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <h2 className="truncate text-xl font-semibold tracking-tight">

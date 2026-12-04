@@ -98,19 +98,36 @@ export async function cacheTasks(userId, workspaceId, tasks = []) {
   if (!userId || !workspaceId) return;
   await safeRun(async (db) => {
     const serverIds = new Set(tasks.map((t) => t.id));
-    await db.transaction("rw", db.tasks, async () => {
+    await db.transaction("rw", db.tasks, db.pendingOperations, async () => {
+      const pendingRows = await db.pendingOperations
+        .where("workspaceId")
+        .equals(workspaceId)
+        .toArray();
+      const pendingEntityIds = new Set(
+        pendingRows
+          .filter((op) => op.userId === userId && op.entityType === "task")
+          .map((op) => op.entityId)
+      );
+
       const existing = await db.tasks
         .where("workspaceId")
         .equals(workspaceId)
         .toArray();
       const staleIds = existing
-        .filter((t) => t.userId === userId && !serverIds.has(t.id))
+        .filter(
+          (t) =>
+            t.userId === userId &&
+            !serverIds.has(t.id) &&
+            !pendingEntityIds.has(t.id)
+        )
         .map((t) => t.id);
       if (staleIds.length > 0) {
         await db.tasks.bulkDelete(staleIds);
       }
-      if (tasks.length > 0) {
-        await db.tasks.bulkPut(tasks);
+
+      const safeServerTasks = tasks.filter((t) => !pendingEntityIds.has(t.id));
+      if (safeServerTasks.length > 0) {
+        await db.tasks.bulkPut(safeServerTasks);
       }
     });
   });
@@ -143,19 +160,36 @@ export async function cacheNotes(userId, workspaceId, notes = []) {
   if (!userId || !workspaceId) return;
   await safeRun(async (db) => {
     const serverIds = new Set(notes.map((n) => n.id));
-    await db.transaction("rw", db.notes, async () => {
+    await db.transaction("rw", db.notes, db.pendingOperations, async () => {
+      const pendingRows = await db.pendingOperations
+        .where("workspaceId")
+        .equals(workspaceId)
+        .toArray();
+      const pendingEntityIds = new Set(
+        pendingRows
+          .filter((op) => op.userId === userId && op.entityType === "note")
+          .map((op) => op.entityId)
+      );
+
       const existing = await db.notes
         .where("workspaceId")
         .equals(workspaceId)
         .toArray();
       const staleIds = existing
-        .filter((n) => n.userId === userId && !serverIds.has(n.id))
+        .filter(
+          (n) =>
+            n.userId === userId &&
+            !serverIds.has(n.id) &&
+            !pendingEntityIds.has(n.id)
+        )
         .map((n) => n.id);
       if (staleIds.length > 0) {
         await db.notes.bulkDelete(staleIds);
       }
-      if (notes.length > 0) {
-        await db.notes.bulkPut(notes);
+
+      const safeServerNotes = notes.filter((n) => !pendingEntityIds.has(n.id));
+      if (safeServerNotes.length > 0) {
+        await db.notes.bulkPut(safeServerNotes);
       }
     });
   });

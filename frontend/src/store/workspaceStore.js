@@ -8,6 +8,10 @@ import {
   upsertCachedWorkspace,
 } from "@/features/localPersistence/localRepository";
 import {
+  isNavigatorOffline,
+  isNetworkFailure,
+} from "@/features/offline/offlineQueue";
+import {
   createWorkspaceRequest,
   deleteWorkspaceRequest,
   getWorkspaceRequest,
@@ -125,15 +129,47 @@ export const useWorkspaceStore = create((set) => ({
   },
 
   openWorkspace: async (workspaceId) => {
-    const response = await openWorkspaceRequest(workspaceId);
-    set((state) => ({
-      activeWorkspace: response.workspace,
-      workspaces: state.workspaces.map((ws) =>
-        ws.id === workspaceId ? response.workspace : ws
-      ),
-    }));
-    await upsertCachedWorkspace(response.workspace);
-    return response.workspace;
+    const userId = getUserId();
+    if (isNavigatorOffline()) {
+      const cached = userId
+        ? await getCachedWorkspaceById(userId, workspaceId)
+        : null;
+      if (cached) {
+        const openedLocal = {
+          ...cached,
+          lastOpenedAt: new Date().toISOString(),
+        };
+        set((state) => ({
+          activeWorkspace: openedLocal,
+          workspaces: state.workspaces.map((ws) =>
+            ws.id === workspaceId ? openedLocal : ws
+          ),
+        }));
+        await upsertCachedWorkspace(openedLocal);
+        return openedLocal;
+      }
+    }
+
+    try {
+      const response = await openWorkspaceRequest(workspaceId);
+      set((state) => ({
+        activeWorkspace: response.workspace,
+        workspaces: state.workspaces.map((ws) =>
+          ws.id === workspaceId ? response.workspace : ws
+        ),
+      }));
+      await upsertCachedWorkspace(response.workspace);
+      return response.workspace;
+    } catch (error) {
+      if (isNetworkFailure(error) && userId) {
+        const cached = await getCachedWorkspaceById(userId, workspaceId);
+        if (cached) {
+          set({ activeWorkspace: cached });
+          return cached;
+        }
+      }
+      throw error;
+    }
   },
 
   resetWorkspaces: () =>

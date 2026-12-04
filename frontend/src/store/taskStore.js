@@ -9,6 +9,12 @@ import {
   upsertCachedTask,
 } from "@/features/localPersistence/localRepository";
 import {
+  enqueuePendingOperation,
+  generateClientId,
+  isNavigatorOffline,
+  isNetworkFailure,
+} from "@/features/offline/offlineQueue";
+import {
   createTaskRequest,
   deleteTaskRequest,
   listTasksRequest,
@@ -53,21 +59,31 @@ export const useTaskStore = create((set, get) => ({
       set({ tasks: cached });
     }
 
+    if (isNavigatorOffline()) {
+      set({ isLoading: false, error: "" });
+      return cached;
+    }
+
     try {
       const response = await listTasksRequest(workspaceId);
-      set((state) => ({
-        tasks: response.tasks,
-        isLoading: false,
-        selectedTaskId: response.tasks.some((t) => t.id === state.selectedTaskId)
-          ? state.selectedTaskId
-          : null,
-      }));
       if (userId) {
         await cacheTasks(userId, workspaceId, response.tasks);
       }
-      return response.tasks;
+      const merged = userId
+        ? await getCachedTasks(userId, workspaceId)
+        : response.tasks;
+      const finalTasks = merged.length > 0 ? merged : response.tasks;
+
+      set((state) => ({
+        tasks: finalTasks,
+        isLoading: false,
+        selectedTaskId: finalTasks.some((t) => t.id === state.selectedTaskId)
+          ? state.selectedTaskId
+          : null,
+      }));
+      return finalTasks;
     } catch (error) {
-      if (!error?.response && cached.length > 0) {
+      if (isNetworkFailure(error) && cached.length >= 0) {
         set({ isLoading: false, error: "" });
         return cached;
       }
@@ -82,6 +98,55 @@ export const useTaskStore = create((set, get) => ({
   createTask: async (workspaceId, payload) => {
     const userId = getUserId();
     set({ pendingOperation: { type: "create", taskId: null } });
+
+    const commitOfflineCreate = async () => {
+      const now = new Date().toISOString();
+      const localTask = {
+        id: generateClientId(),
+        workspaceId,
+        userId,
+        title: payload.title,
+        description: payload.description ?? "",
+        status: payload.status ?? "todo",
+        priority: payload.priority ?? "medium",
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+        _localOnly: true,
+      };
+
+      set((state) => ({
+        tasks: [localTask, ...state.tasks],
+        unsavedTaskDraft: null,
+        isEditingTask: false,
+        pendingOperation: null,
+      }));
+      await upsertCachedTask(localTask);
+      if (userId) {
+        await deleteLocalDraft(userId, workspaceId, "task", "new");
+        await enqueuePendingOperation({
+          userId,
+          workspaceId,
+          entityType: "task",
+          entityId: localTask.id,
+          action: "create",
+          payload: {
+            id: localTask.id,
+            title: localTask.title,
+            description: localTask.description,
+            status: localTask.status,
+            priority: localTask.priority,
+          },
+          baseVersion: 0,
+        });
+      }
+      return localTask;
+    };
+
+    if (isNavigatorOffline()) {
+      return commitOfflineCreate();
+    }
+
     try {
       const response = await createTaskRequest(workspaceId, payload);
       set((state) => ({
@@ -96,6 +161,9 @@ export const useTaskStore = create((set, get) => ({
       }
       return response.task;
     } catch (error) {
+      if (isNetworkFailure(error)) {
+        return commitOfflineCreate();
+      }
       set({ pendingOperation: null });
       throw error;
     }
@@ -103,7 +171,45 @@ export const useTaskStore = create((set, get) => ({
 
   updateTask: async (workspaceId, taskId, payload) => {
     const userId = getUserId();
+    const existingTask = get().tasks.find((t) => t.id === taskId);
     set({ pendingOperation: { type: "update", taskId } });
+
+    const commitOfflineUpdate = async () => {
+      const now = new Date().toISOString();
+      const updatedTask = {
+        ...(existingTask || { id: taskId, workspaceId, userId, version: 1 }),
+        ...payload,
+        updatedAt: now,
+      };
+
+      set((state) => ({
+        tasks: state.tasks.map((task) =>
+          task.id === taskId ? updatedTask : task
+        ),
+        unsavedTaskDraft: null,
+        isEditingTask: false,
+        pendingOperation: null,
+      }));
+      await upsertCachedTask(updatedTask);
+      if (userId) {
+        await deleteLocalDraft(userId, workspaceId, "task", taskId);
+        await enqueuePendingOperation({
+          userId,
+          workspaceId,
+          entityType: "task",
+          entityId: taskId,
+          action: "update",
+          payload,
+          baseVersion: existingTask?.version ?? 1,
+        });
+      }
+      return updatedTask;
+    };
+
+    if (isNavigatorOffline()) {
+      return commitOfflineUpdate();
+    }
+
     try {
       const response = await updateTaskRequest(workspaceId, taskId, payload);
       set((state) => ({
@@ -120,6 +226,9 @@ export const useTaskStore = create((set, get) => ({
       }
       return response.task;
     } catch (error) {
+      if (isNetworkFailure(error)) {
+        return commitOfflineUpdate();
+      }
       set({ pendingOperation: null });
       throw error;
     }
@@ -132,16 +241,9 @@ export const useTaskStore = create((set, get) => ({
       pendingOperation: { type: "move", taskId, targetStatus: status },
     });
     try {
-      const response = await updateTaskRequest(workspaceId, taskId, { status });
-      set((state) => ({
-        tasks: state.tasks.map((task) =>
-          task.id === taskId ? response.task : task
-        ),
-        movingTaskId: null,
-        pendingOperation: null,
-      }));
-      await upsertCachedTask(response.task);
-      return response.task;
+      const task = await get().updateTask(workspaceId, taskId, { status });
+      set({ movingTaskId: null, pendingOperation: null });
+      return task;
     } catch (error) {
       set({
         movingTaskId: null,
@@ -154,7 +256,42 @@ export const useTaskStore = create((set, get) => ({
 
   deleteTask: async (workspaceId, taskId) => {
     const userId = getUserId();
+    const existingTask = get().tasks.find((t) => t.id === taskId);
     set({ pendingOperation: { type: "delete", taskId } });
+
+    const commitOfflineDelete = async () => {
+      set((state) => ({
+        tasks: state.tasks.filter((task) => task.id !== taskId),
+        selectedTaskId:
+          state.selectedTaskId === taskId ? null : state.selectedTaskId,
+        unsavedTaskDraft:
+          state.unsavedTaskDraft?.taskId === taskId
+            ? null
+            : state.unsavedTaskDraft,
+        isEditingTask:
+          state.selectedTaskId === taskId ? false : state.isEditingTask,
+        pendingOperation: null,
+      }));
+      await deleteCachedTask(taskId);
+      if (userId) {
+        await deleteLocalDraft(userId, workspaceId, "task", taskId);
+        await enqueuePendingOperation({
+          userId,
+          workspaceId,
+          entityType: "task",
+          entityId: taskId,
+          action: "delete",
+          payload: {},
+          baseVersion: existingTask?.version ?? 1,
+        });
+      }
+    };
+
+    if (isNavigatorOffline()) {
+      await commitOfflineDelete();
+      return;
+    }
+
     try {
       await deleteTaskRequest(workspaceId, taskId);
       set((state) => ({
@@ -174,6 +311,10 @@ export const useTaskStore = create((set, get) => ({
         await deleteLocalDraft(userId, workspaceId, "task", taskId);
       }
     } catch (error) {
+      if (isNetworkFailure(error)) {
+        await commitOfflineDelete();
+        return;
+      }
       set({ pendingOperation: null });
       throw error;
     }

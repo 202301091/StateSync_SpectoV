@@ -13,6 +13,8 @@ import {
 import { Button } from "@/components/ui/button";
 import { BrandLogo } from "@/components/BrandLogo";
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
+import { OfflineNoticeBanner } from "@/features/offline/components/OfflineNoticeBanner";
+import { SyncStatusBadge } from "@/features/offline/components/SyncStatusBadge";
 import { RecoveryBanner } from "@/features/recovery/components/RecoveryBanner";
 import {
   clearRecoverableContext,
@@ -30,7 +32,6 @@ import { useWorkspaceStore } from "@/store/workspaceStore";
 function DashboardContent() {
   const router = useRouter();
   const user = useAuthStore((state) => state.user);
-  const isOfflineSession = useAuthStore((state) => state.isOfflineSession);
   const logout = useAuthStore((state) => state.logout);
 
   const workspaces = useWorkspaceStore((state) => state.workspaces);
@@ -166,11 +167,7 @@ function DashboardContent() {
           </div>
 
           <div className="flex items-center gap-4">
-            {isOfflineSession ? (
-              <span className="rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] font-medium text-amber-700 dark:text-amber-300">
-                Local Cache
-              </span>
-            ) : null}
+            <SyncStatusBadge />
             <div className="hidden text-right text-xs sm:block">
               <p className="font-medium text-foreground">{user?.name}</p>
               <p className="text-muted-foreground">{user?.email}</p>
@@ -189,6 +186,7 @@ function DashboardContent() {
       </header>
 
       <main className="mx-auto max-w-6xl space-y-8 px-6 py-8">
+        <OfflineNoticeBanner />
         <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <h1 className="text-2xl font-semibold tracking-tight">

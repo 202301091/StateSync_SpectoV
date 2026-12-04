@@ -10,6 +10,12 @@ import {
   upsertCachedNote,
 } from "@/features/localPersistence/localRepository";
 import {
+  enqueuePendingOperation,
+  generateClientId,
+  isNavigatorOffline,
+  isNetworkFailure,
+} from "@/features/offline/offlineQueue";
+import {
   createNoteRequest,
   deleteNoteRequest,
   listNotesRequest,
@@ -69,32 +75,41 @@ export const useNoteStore = create((set, get) => ({
         return {
           ...(cachedNotes.length > 0 ? { notes: cachedNotes } : {}),
           draftsByNoteId: mergedDrafts,
-          selectedNoteId:
-            state.selectedNoteId || cachedNotes[0]?.id || null,
+          selectedNoteId: state.selectedNoteId || cachedNotes[0]?.id || null,
         };
       });
     }
 
+    if (isNavigatorOffline()) {
+      set({ isLoading: false, error: "" });
+      return cachedNotes;
+    }
+
     try {
       const response = await listNotesRequest(workspaceId);
-      set((state) => {
-        const hasSelected = response.notes.some(
-          (n) => n.id === state.selectedNoteId
-        );
-        return {
-          notes: response.notes,
-          isLoading: false,
-          selectedNoteId: hasSelected
-            ? state.selectedNoteId
-            : response.notes[0]?.id || null,
-        };
-      });
       if (userId) {
         await cacheNotes(userId, workspaceId, response.notes);
       }
-      return response.notes;
+      const mergedNotes = userId
+        ? await getCachedNotes(userId, workspaceId)
+        : response.notes;
+      const finalNotes = mergedNotes.length > 0 ? mergedNotes : response.notes;
+
+      set((state) => {
+        const hasSelected = finalNotes.some(
+          (n) => n.id === state.selectedNoteId
+        );
+        return {
+          notes: finalNotes,
+          isLoading: false,
+          selectedNoteId: hasSelected
+            ? state.selectedNoteId
+            : finalNotes[0]?.id || null,
+        };
+      });
+      return finalNotes;
     } catch (error) {
-      if (!error?.response && cachedNotes.length > 0) {
+      if (isNetworkFailure(error)) {
         set({ isLoading: false, error: "" });
         return cachedNotes;
       }
@@ -107,7 +122,58 @@ export const useNoteStore = create((set, get) => ({
   },
 
   createNote: async (workspaceId, payload = {}) => {
+    const userId = getUserId();
     set({ isCreating: true, error: "" });
+
+    const commitOfflineCreate = async () => {
+      const now = new Date().toISOString();
+      const localNote = {
+        id: generateClientId(),
+        workspaceId,
+        userId,
+        title: payload.title || "Untitled Note",
+        content: payload.content || "",
+        version: 1,
+        createdAt: now,
+        updatedAt: now,
+        _localOnly: true,
+      };
+      set((state) => ({
+        notes: [localNote, ...state.notes],
+        selectedNoteId: localNote.id,
+        isCreating: false,
+        saveStatusByNoteId: {
+          ...state.saveStatusByNoteId,
+          [localNote.id]: "saved_locally",
+        },
+        lastSavedAtByNoteId: {
+          ...state.lastSavedAtByNoteId,
+          [localNote.id]: now,
+        },
+      }));
+      await upsertCachedNote(localNote);
+      if (userId) {
+        await enqueuePendingOperation({
+          userId,
+          workspaceId,
+          entityType: "note",
+          entityId: localNote.id,
+          action: "create",
+          payload: {
+            id: localNote.id,
+            title: localNote.title,
+            content: localNote.content,
+          },
+          baseVersion: 0,
+        });
+      }
+      return localNote;
+    };
+
+    if (isNavigatorOffline()) {
+      return commitOfflineCreate();
+    }
+
     try {
       const response = await createNoteRequest(workspaceId, {
         title: payload.title || "Untitled Note",
@@ -129,6 +195,9 @@ export const useNoteStore = create((set, get) => ({
       await upsertCachedNote(response.note);
       return response.note;
     } catch (error) {
+      if (isNetworkFailure(error)) {
+        return commitOfflineCreate();
+      }
       set({
         isCreating: false,
         error: getApiErrorMessage(error, "Could not create note."),
@@ -237,7 +306,64 @@ export const useNoteStore = create((set, get) => ({
       return null;
     }
 
+    const baseNote = state.notes.find((n) => n.id === noteId);
     const snapshotTimestamp = draft.updatedAt;
+
+    const commitOfflineSave = async () => {
+      const now = new Date().toISOString();
+      const localNote = {
+        ...(baseNote || { id: noteId, workspaceId, userId, version: 1, createdAt: now }),
+        title: parsed.data.title,
+        content: parsed.data.content,
+        updatedAt: now,
+      };
+
+      let clearedDraft = false;
+      set((s) => {
+        const latestDraft = s.draftsByNoteId[noteId];
+        const hasNewerEdits =
+          latestDraft && latestDraft.updatedAt !== snapshotTimestamp;
+        const nextDrafts = { ...s.draftsByNoteId };
+        if (!hasNewerEdits) {
+          delete nextDrafts[noteId];
+          clearedDraft = true;
+        }
+        return {
+          notes: s.notes.map((n) => (n.id === noteId ? localNote : n)),
+          draftsByNoteId: nextDrafts,
+          saveStatusByNoteId: {
+            ...s.saveStatusByNoteId,
+            [noteId]: hasNewerEdits ? "dirty" : "saved_locally",
+          },
+          lastSavedAtByNoteId: {
+            ...s.lastSavedAtByNoteId,
+            [noteId]: now,
+          },
+        };
+      });
+
+      await upsertCachedNote(localNote);
+      if (clearedDraft && userId) {
+        await deleteLocalDraft(userId, workspaceId, "note", noteId);
+      }
+      if (userId) {
+        await enqueuePendingOperation({
+          userId,
+          workspaceId,
+          entityType: "note",
+          entityId: noteId,
+          action: "update",
+          payload: parsed.data,
+          baseVersion: baseNote?.version ?? 1,
+        });
+      }
+      return localNote;
+    };
+
+    if (isNavigatorOffline()) {
+      return commitOfflineSave();
+    }
+
     set((s) => ({
       saveStatusByNoteId: { ...s.saveStatusByNoteId, [noteId]: "saving" },
       saveErrorByNoteId: { ...s.saveErrorByNoteId, [noteId]: "" },
@@ -282,6 +408,9 @@ export const useNoteStore = create((set, get) => ({
 
       return response.note;
     } catch (error) {
+      if (isNetworkFailure(error)) {
+        return commitOfflineSave();
+      }
       set((s) => ({
         saveStatusByNoteId: { ...s.saveStatusByNoteId, [noteId]: "error" },
         saveErrorByNoteId: {
@@ -321,23 +450,67 @@ export const useNoteStore = create((set, get) => ({
 
   deleteNote: async (workspaceId, noteId) => {
     const userId = getUserId();
-    await deleteNoteRequest(workspaceId, noteId);
-    set((state) => {
-      const remainingNotes = state.notes.filter((n) => n.id !== noteId);
-      const nextDrafts = { ...state.draftsByNoteId };
-      delete nextDrafts[noteId];
-      return {
-        notes: remainingNotes,
-        draftsByNoteId: nextDrafts,
-        selectedNoteId:
-          state.selectedNoteId === noteId
-            ? remainingNotes[0]?.id || null
-            : state.selectedNoteId,
-      };
-    });
-    await deleteCachedNote(noteId);
-    if (userId) {
-      await deleteLocalDraft(userId, workspaceId, "note", noteId);
+    const baseNote = get().notes.find((n) => n.id === noteId);
+
+    const commitOfflineDelete = async () => {
+      set((state) => {
+        const remainingNotes = state.notes.filter((n) => n.id !== noteId);
+        const nextDrafts = { ...state.draftsByNoteId };
+        delete nextDrafts[noteId];
+        return {
+          notes: remainingNotes,
+          draftsByNoteId: nextDrafts,
+          selectedNoteId:
+            state.selectedNoteId === noteId
+              ? remainingNotes[0]?.id || null
+              : state.selectedNoteId,
+        };
+      });
+      await deleteCachedNote(noteId);
+      if (userId) {
+        await deleteLocalDraft(userId, workspaceId, "note", noteId);
+        await enqueuePendingOperation({
+          userId,
+          workspaceId,
+          entityType: "note",
+          entityId: noteId,
+          action: "delete",
+          payload: {},
+          baseVersion: baseNote?.version ?? 1,
+        });
+      }
+    };
+
+    if (isNavigatorOffline()) {
+      await commitOfflineDelete();
+      return;
+    }
+
+    try {
+      await deleteNoteRequest(workspaceId, noteId);
+      set((state) => {
+        const remainingNotes = state.notes.filter((n) => n.id !== noteId);
+        const nextDrafts = { ...state.draftsByNoteId };
+        delete nextDrafts[noteId];
+        return {
+          notes: remainingNotes,
+          draftsByNoteId: nextDrafts,
+          selectedNoteId:
+            state.selectedNoteId === noteId
+              ? remainingNotes[0]?.id || null
+              : state.selectedNoteId,
+        };
+      });
+      await deleteCachedNote(noteId);
+      if (userId) {
+        await deleteLocalDraft(userId, workspaceId, "note", noteId);
+      }
+    } catch (error) {
+      if (isNetworkFailure(error)) {
+        await commitOfflineDelete();
+        return;
+      }
+      throw error;
     }
   },
 

@@ -5,6 +5,7 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
+  HardDrive,
   Loader2,
   RotateCcw,
   Save,
@@ -74,6 +75,8 @@ export function NoteEditor({
       ? "error"
       : hasUnsavedDraft
       ? "dirty"
+      : saveStatus === "saved_locally"
+      ? "saved_locally"
       : "saved";
 
   async function handleConfirmDelete() {
@@ -104,6 +107,11 @@ export function NoteEditor({
             <span className="inline-flex items-center gap-1.5 text-destructive">
               <AlertCircle className="h-3.5 w-3.5" />
               Save failed — draft kept locally
+            </span>
+          ) : effectiveStatus === "saved_locally" ? (
+            <span className="inline-flex items-center gap-1.5 text-amber-700 dark:text-amber-300">
+              <HardDrive className="h-3.5 w-3.5" />
+              Saved locally (pending sync)
             </span>
           ) : (
             <span className="inline-flex items-center gap-1.5 text-emerald-700 dark:text-emerald-400">

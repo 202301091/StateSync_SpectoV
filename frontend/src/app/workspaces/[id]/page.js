@@ -24,6 +24,11 @@ import {
 import { AuthGuard } from "@/features/auth/components/AuthGuard";
 import { saveWorkspaceCloudContextRequest } from "@/features/cloud/cloudContext.api";
 import { saveWorkspaceContextLocally } from "@/features/localPersistence/localRepository";
+import {
+  enqueuePendingOperation,
+  isNavigatorOffline,
+  isNetworkFailure,
+} from "@/features/offline/offlineQueue";
 import { NotesView } from "@/features/notes/components/NotesView";
 import { RecoveryBanner } from "@/features/recovery/components/RecoveryBanner";
 import {
@@ -90,6 +95,7 @@ function WorkspaceDetailContent() {
     version: null,
   });
   const lastCloudDigestRef = useRef("");
+  const cloudVersionRef = useRef(null);
 
   useEffect(() => {
     if (workspaceId) {
@@ -171,13 +177,26 @@ function WorkspaceDetailContent() {
 
         if (cloudTimerId) clearTimeout(cloudTimerId);
         cloudTimerId = setTimeout(async () => {
-          if (typeof navigator !== "undefined" && navigator.onLine === false) {
-            return;
-          }
           const digest = JSON.stringify({ ...snapshot, savedAt: undefined });
           if (digest === lastCloudDigestRef.current) {
             return;
           }
+
+          if (isNavigatorOffline()) {
+            await enqueuePendingOperation({
+              userId: user.id,
+              workspaceId,
+              entityType: "context",
+              entityId: workspaceId,
+              action: "upsert",
+              payload: { contextData: snapshot },
+              baseVersion: cloudVersionRef.current,
+            });
+            lastCloudDigestRef.current = digest;
+            setCloudStatus((prev) => ({ ...prev, status: "queued" }));
+            return;
+          }
+
           setCloudStatus((prev) => ({ ...prev, status: "saving" }));
           try {
             const res = await saveWorkspaceCloudContextRequest(
@@ -185,11 +204,27 @@ function WorkspaceDetailContent() {
               snapshot
             );
             lastCloudDigestRef.current = digest;
+            const nextVersion = res?.cloudContext?.version || null;
+            cloudVersionRef.current = nextVersion;
             setCloudStatus({
               status: "saved",
-              version: res?.cloudContext?.version || null,
+              version: nextVersion,
             });
-          } catch {
+          } catch (err) {
+            if (isNetworkFailure(err)) {
+              await enqueuePendingOperation({
+                userId: user.id,
+                workspaceId,
+                entityType: "context",
+                entityId: workspaceId,
+                action: "upsert",
+                payload: { contextData: snapshot },
+                baseVersion: cloudVersionRef.current,
+              });
+              lastCloudDigestRef.current = digest;
+              setCloudStatus((prev) => ({ ...prev, status: "queued" }));
+              return;
+            }
             setCloudStatus((prev) => ({ ...prev, status: "error" }));
           }
         }, 1200);

@@ -1,4 +1,5 @@
 import { useNoteStore } from "@/store/noteStore";
+import { useSyncStatusStore } from "@/store/syncStatusStore";
 import { useTaskFilterStore } from "@/store/taskFilterStore";
 import { useTaskStore } from "@/store/taskStore";
 import { useWorkflowStore } from "@/store/workflowStore";
@@ -15,4 +16,5 @@ export function resetFeatureStores() {
   useNoteStore.getState().resetNotes();
   useWorkflowStore.getState().resetAllWorkflows();
   useWorkspaceUiStore.getState().resetWorkspaceUi();
+  useSyncStatusStore.getState().resetSyncStatus();
 }
