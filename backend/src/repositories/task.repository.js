@@ -128,3 +128,44 @@ export async function deleteTaskByIdForUser(
   );
   return rows[0] || null;
 }
+
+export async function replaceWorkspaceTasks(
+  workspaceId,
+  userId,
+  tasks = [],
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  await run(`DELETE FROM tasks WHERE workspace_id = $1 AND user_id = $2`, [
+    workspaceId,
+    userId,
+  ]);
+
+  const inserted = [];
+  for (const task of tasks) {
+    const { rows } = await run(
+      `INSERT INTO tasks (
+         id, workspace_id, user_id, title, description, status, priority, version
+       )
+       VALUES (
+         COALESCE($1::uuid, gen_random_uuid()),
+         $2, $3, $4, $5, $6, $7, COALESCE($8, 1)
+       )
+       RETURNING ${TASK_COLUMNS}`,
+      [
+        task.id || null,
+        workspaceId,
+        userId,
+        task.title || "Untitled Task",
+        task.description ?? "",
+        task.status || "todo",
+        task.priority || "medium",
+        Number.isInteger(task.version) ? task.version : 1,
+      ]
+    );
+    if (rows[0]) {
+      inserted.push(rows[0]);
+    }
+  }
+  return inserted;
+}

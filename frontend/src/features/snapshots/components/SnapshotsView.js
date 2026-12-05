@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import {
   AlertTriangle,
   Camera,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Cloud,
@@ -52,9 +51,6 @@ export function SnapshotsView({ workspaceId, onAfterRestore }) {
     (state) => state.pendingNewerConfirm
   );
   const error = useSnapshotStore((state) => state.error);
-  const lastRestoredMessage = useSnapshotStore(
-    (state) => state.lastRestoredMessage
-  );
   const fetchSnapshots = useSnapshotStore((state) => state.fetchSnapshots);
   const createSnapshot = useSnapshotStore((state) => state.createSnapshot);
   const restoreSnapshot = useSnapshotStore((state) => state.restoreSnapshot);
@@ -169,8 +165,8 @@ export function SnapshotsView({ workspaceId, onAfterRestore }) {
             Save Versioned Checkpoint
           </CardTitle>
           <CardDescription>
-            Captures your active tab, selected task/component, filters, and
-            multi-step workflow stage into PostgreSQL for cross-device rollback.
+            Captures your active tasks, notes, filters, and multi-step workflow
+            stage into PostgreSQL for complete cross-device rollback.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -216,16 +212,6 @@ export function SnapshotsView({ workspaceId, onAfterRestore }) {
         </div>
       ) : null}
 
-      {lastRestoredMessage ? (
-        <div
-          role="status"
-          className="flex items-center gap-2 rounded-lg border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs text-emerald-800 dark:text-emerald-300"
-        >
-          <CheckCircle2 className="h-4 w-4 shrink-0" />
-          <span>{lastRestoredMessage}</span>
-        </div>
-      ) : null}
-
       {pendingNewerConfirm ? (
         <div
           role="alertdialog"
@@ -248,9 +234,8 @@ export function SnapshotsView({ workspaceId, onAfterRestore }) {
                 )}
               </p>
               <p className="opacity-90">
-                Restoring will roll back your workspace navigation, filters, and
-                workflow stage to this checkpoint while leaving your database
-                tasks and notes safely intact.
+                Restoring will roll back your workspace tasks, notes,
+                navigation, filters, and workflow stage to this checkpoint.
               </p>
             </div>
           </div>

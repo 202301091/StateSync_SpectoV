@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ArrowLeft, LogOut, Menu } from "lucide-react";
+import { ArrowLeft, CheckCircle2, LogOut, Menu } from "lucide-react";
 import { BrandLogo } from "@/components/BrandLogo";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { ConflictNoticeBanner } from "@/features/conflicts/components/ConflictNoticeBanner";
@@ -13,6 +13,7 @@ import { WorkspaceSidebar } from "@/features/workspaces/components/WorkspaceSide
 import { WorkspaceTabs } from "@/features/workspaces/components/WorkspaceTabs";
 import { useAuthStore } from "@/store/authStore";
 import { resetFeatureStores } from "@/store/sessionReset";
+import { useSnapshotStore } from "@/store/snapshotStore";
 import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
 
 /**
@@ -34,6 +35,9 @@ export function WorkspaceShell({
   );
   const setScrollPosition = useWorkspaceUiStore(
     (state) => state.setScrollPosition
+  );
+  const lastRestoredMessage = useSnapshotStore(
+    (state) => state.lastRestoredMessage
   );
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
@@ -131,6 +135,15 @@ export function WorkspaceShell({
           <div className="mx-auto max-w-5xl space-y-6">
             <OfflineNoticeBanner />
             <ConflictNoticeBanner />
+            {lastRestoredMessage ? (
+              <div
+                role="status"
+                className="flex items-center gap-2 rounded-xl border border-emerald-500/40 bg-emerald-500/10 px-4 py-3 text-xs font-medium text-emerald-800 dark:text-emerald-300"
+              >
+                <CheckCircle2 className="h-4 w-4 shrink-0" />
+                <span>{lastRestoredMessage}</span>
+              </div>
+            ) : null}
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0">
                 <h2 className="truncate text-xl font-semibold tracking-tight">

@@ -118,3 +118,42 @@ export async function deleteNoteByIdForUser(
   );
   return rows[0] || null;
 }
+
+export async function replaceWorkspaceNotes(
+  workspaceId,
+  userId,
+  notes = [],
+  dbClient = null
+) {
+  const run = getRunner(dbClient);
+  await run(`DELETE FROM notes WHERE workspace_id = $1 AND user_id = $2`, [
+    workspaceId,
+    userId,
+  ]);
+
+  const inserted = [];
+  for (const note of notes) {
+    const { rows } = await run(
+      `INSERT INTO notes (
+         id, workspace_id, user_id, title, content, version
+       )
+       VALUES (
+         COALESCE($1::uuid, gen_random_uuid()),
+         $2, $3, $4, $5, COALESCE($6, 1)
+       )
+       RETURNING ${NOTE_COLUMNS}`,
+      [
+        note.id || null,
+        workspaceId,
+        userId,
+        note.title || "Untitled Note",
+        note.content ?? "",
+        Number.isInteger(note.version) ? note.version : 1,
+      ]
+    );
+    if (rows[0]) {
+      inserted.push(rows[0]);
+    }
+  }
+  return inserted;
+}

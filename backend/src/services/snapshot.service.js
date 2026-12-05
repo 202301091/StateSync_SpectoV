@@ -3,7 +3,10 @@ import {
   findContextByWorkspaceAndUser,
   upsertWorkspaceContext,
 } from "../repositories/context.repository.js";
-import { findNotesByWorkspaceId } from "../repositories/note.repository.js";
+import {
+  findNotesByWorkspaceId,
+  replaceWorkspaceNotes,
+} from "../repositories/note.repository.js";
 import {
   createSnapshot,
   deleteSnapshotByIdForUser,
@@ -11,13 +14,18 @@ import {
   findSnapshotsByWorkspaceId,
   getNextSnapshotVersion,
 } from "../repositories/snapshot.repository.js";
-import { findTasksByWorkspaceId } from "../repositories/task.repository.js";
+import {
+  findTasksByWorkspaceId,
+  replaceWorkspaceTasks,
+} from "../repositories/task.repository.js";
 import { ApiError } from "../utils/ApiError.js";
 import {
   assertValidUuid,
   assertWorkspaceOwnership,
 } from "../utils/ownership.js";
 import { stripSensitiveFields, toCloudContextDto } from "./context.service.js";
+import { toNoteDto } from "./note.service.js";
+import { toTaskDto } from "./task.service.js";
 
 export function toSnapshotDto(row) {
   if (!row) return null;
@@ -32,7 +40,11 @@ export function toSnapshotDto(row) {
   };
 }
 
-function sanitizeSnapshotData(rawData, workspaceId, meta) {
+function sanitizeSnapshotData(
+  rawData,
+  workspaceId,
+  { tasks = [], notes = [], meta = {} }
+) {
   const cleanTop = stripSensitiveFields(rawData);
   const rawContext =
     cleanTop.context && typeof cleanTop.context === "object"
@@ -47,6 +59,8 @@ function sanitizeSnapshotData(rawData, workspaceId, meta) {
     ...cleanTop,
     workspaceId,
     context: cleanContext,
+    tasks,
+    notes,
     meta: {
       ...(cleanTop.meta && typeof cleanTop.meta === "object"
         ? stripSensitiveFields(cleanTop.meta)
@@ -80,11 +94,18 @@ export async function createWorkspaceSnapshot(workspaceId, userId, payload) {
     findNotesByWorkspaceId(workspaceId, userId),
   ]);
 
+  const taskDtos = tasks.map(toTaskDto);
+  const noteDtos = notes.map(toNoteDto);
+
   const sanitizedData = sanitizeSnapshotData(payload.snapshotData, workspaceId, {
-    deviceLabel: payload.deviceLabel || "web",
-    taskCount: tasks.length,
-    noteCount: notes.length,
-    capturedAt: new Date().toISOString(),
+    tasks: taskDtos,
+    notes: noteDtos,
+    meta: {
+      deviceLabel: payload.deviceLabel || "web",
+      taskCount: taskDtos.length,
+      noteCount: noteDtos.length,
+      capturedAt: new Date().toISOString(),
+    },
   });
 
   const client = await pool.connect();
@@ -167,23 +188,61 @@ export async function restoreWorkspaceSnapshot(
       : snapshot.snapshot_data || {};
   const cleanContext = stripSensitiveFields(rawContext);
 
-  const savedContext = await upsertWorkspaceContext({
-    userId,
-    workspaceId,
-    contextData: {
-      ...cleanContext,
-      workspaceId,
-      restoredFromSnapshotId: snapshot.id,
-      restoredFromVersion: snapshot.version,
-      savedAt: new Date().toISOString(),
-    },
-    deviceLabel: deviceLabel || "web",
-  });
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
 
-  return {
-    snapshot: toSnapshotDto(snapshot),
-    cloudContext: toCloudContextDto(savedContext),
-  };
+    const savedContext = await upsertWorkspaceContext(
+      {
+        userId,
+        workspaceId,
+        contextData: {
+          ...cleanContext,
+          workspaceId,
+          restoredFromSnapshotId: snapshot.id,
+          restoredFromVersion: snapshot.version,
+          savedAt: new Date().toISOString(),
+        },
+        deviceLabel: deviceLabel || "web",
+      },
+      client
+    );
+
+    const hasSnapshotTasks = Array.isArray(snapshot.snapshot_data?.tasks);
+    const hasSnapshotNotes = Array.isArray(snapshot.snapshot_data?.notes);
+
+    const restoredTaskRows = hasSnapshotTasks
+      ? await replaceWorkspaceTasks(
+          workspaceId,
+          userId,
+          snapshot.snapshot_data.tasks,
+          client
+        )
+      : await findTasksByWorkspaceId(workspaceId, userId, client);
+
+    const restoredNoteRows = hasSnapshotNotes
+      ? await replaceWorkspaceNotes(
+          workspaceId,
+          userId,
+          snapshot.snapshot_data.notes,
+          client
+        )
+      : await findNotesByWorkspaceId(workspaceId, userId, client);
+
+    await client.query("COMMIT");
+
+    return {
+      snapshot: toSnapshotDto(snapshot),
+      cloudContext: toCloudContextDto(savedContext),
+      tasks: restoredTaskRows.map(toTaskDto),
+      notes: restoredNoteRows.map(toNoteDto),
+    };
+  } catch (err) {
+    await client.query("ROLLBACK").catch(() => {});
+    throw err;
+  } finally {
+    client.release();
+  }
 }
 
 export async function deleteWorkspaceSnapshot(workspaceId, snapshotId, userId) {
