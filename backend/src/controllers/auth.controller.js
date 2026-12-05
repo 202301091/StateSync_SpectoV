@@ -14,6 +14,32 @@ function getCookieOptions() {
   };
 }
 
+export async function sendOtpController(req, res) {
+  const outcome = await authService.sendOtp(req.body);
+  res.status(200).json({ success: true, ...outcome });
+}
+
+export async function verifyOtpController(req, res) {
+  if (req.body.purpose === "login") {
+    const { user, token } = await authService.loginWithOtp(req.body);
+    res.cookie(AUTH_COOKIE_NAME, token, getCookieOptions());
+    res.status(200).json({ success: true, user });
+    return;
+  }
+
+  const outcome = await authService.verifySignupOtp(req.body);
+  res.status(200).json({ success: true, ...outcome });
+}
+
+export async function loginWithOtpController(req, res) {
+  const { user, token } = await authService.loginWithOtp({
+    email: req.body.email,
+    otp: req.body.otp,
+  });
+  res.cookie(AUTH_COOKIE_NAME, token, getCookieOptions());
+  res.status(200).json({ success: true, user });
+}
+
 export async function signupController(req, res) {
   const { user, token } = await authService.signup(req.body);
   res.cookie(AUTH_COOKIE_NAME, token, getCookieOptions());

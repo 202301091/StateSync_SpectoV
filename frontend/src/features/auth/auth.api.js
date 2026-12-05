@@ -1,5 +1,20 @@
 import { api } from "@/lib/api";
 
+export async function sendOtpRequest(payload) {
+  const { data } = await api.post("/auth/otp/send", payload);
+  return data;
+}
+
+export async function verifyOtpRequest(payload) {
+  const { data } = await api.post("/auth/otp/verify", payload);
+  return data;
+}
+
+export async function loginWithOtpRequest(payload) {
+  const { data } = await api.post("/auth/otp/login", payload);
+  return data;
+}
+
 export async function signupRequest(payload) {
   const { data } = await api.post("/auth/signup", payload);
   return data;
