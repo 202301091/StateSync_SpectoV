@@ -1,12 +1,13 @@
 import { create } from "zustand";
 
-export const WORKSPACE_TABS = ["overview", "tasks", "notes", "builder"];
+export const WORKSPACE_TABS = ["overview", "tasks", "notes", "builder", "snapshots"];
 
 const TAB_DEFAULT_COMPONENT = {
   overview: "overview-panel",
   tasks: "kanban-board",
   notes: "notes-panel",
   builder: "workflow-builder",
+  snapshots: "snapshot-history",
 };
 
 export const useWorkspaceUiStore = create((set) => ({

@@ -10,6 +10,7 @@ import {
   CheckSquare,
   Clock,
   FileText,
+  History,
   Layers,
   Loader2,
 } from "lucide-react";
@@ -31,6 +32,7 @@ import {
 } from "@/features/offline/offlineQueue";
 import { NotesView } from "@/features/notes/components/NotesView";
 import { RecoveryBanner } from "@/features/recovery/components/RecoveryBanner";
+import { SnapshotsView } from "@/features/snapshots/components/SnapshotsView";
 import {
   clearRecoverableContext,
   findWorkspaceRecoverableContext,
@@ -483,6 +485,29 @@ function WorkspaceDetailContent() {
               </CardContent>
             </Card>
           </div>
+
+          <Card>
+            <CardHeader className="pb-3">
+              <CardTitle className="flex items-center gap-2 text-base">
+                <History className="h-4 w-4" />
+                Snapshots &amp; Cross-Device Checkpoints
+              </CardTitle>
+              <CardDescription>
+                Save immutable workspace checkpoints and restore context safely
+                across devices.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => handleSelectTab("snapshots")}
+              >
+                Open Snapshots
+              </Button>
+            </CardContent>
+          </Card>
         </div>
       ) : null}
 
@@ -496,6 +521,19 @@ function WorkspaceDetailContent() {
 
       {activeTab === "builder" ? (
         <WorkflowBuilderView workspaceId={activeWorkspace.id} />
+      ) : null}
+
+      {activeTab === "snapshots" ? (
+        <SnapshotsView
+          workspaceId={activeWorkspace.id}
+          onAfterRestore={(result) => {
+            const restoredRoute =
+              result?.cloudContext?.contextData?.navigation?.currentRoute;
+            if (restoredRoute) {
+              router.replace(restoredRoute, { scroll: false });
+            }
+          }}
+        />
       ) : null}
     </WorkspaceShell>
   );

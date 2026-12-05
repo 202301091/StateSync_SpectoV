@@ -1,6 +1,7 @@
 import { cancelScheduledSyncRetries } from "@/features/sync/syncEngine";
 import { useConflictStore } from "@/store/conflictStore";
 import { useNoteStore } from "@/store/noteStore";
+import { useSnapshotStore } from "@/store/snapshotStore";
 import { useSyncStatusStore } from "@/store/syncStatusStore";
 import { useTaskFilterStore } from "@/store/taskFilterStore";
 import { useTaskStore } from "@/store/taskStore";
@@ -20,5 +21,6 @@ export function resetFeatureStores() {
   useWorkflowStore.getState().resetAllWorkflows();
   useWorkspaceUiStore.getState().resetWorkspaceUi();
   useConflictStore.getState().resetConflicts();
+  useSnapshotStore.getState().resetSnapshots();
   useSyncStatusStore.getState().resetSyncStatus();
 }

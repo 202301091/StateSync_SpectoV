@@ -5,6 +5,7 @@ import {
   CheckSquare,
   FileText,
   FolderKanban,
+  History,
   Layers,
   LayoutDashboard,
   LayoutGrid,
@@ -21,6 +22,7 @@ const NAV_ITEMS = [
   { id: "tasks", label: "Tasks", icon: CheckSquare },
   { id: "notes", label: "Notes", icon: FileText },
   { id: "builder", label: "Builder", icon: Layers },
+  { id: "snapshots", label: "Snapshots", icon: History },
 ];
 
 /**

@@ -1,6 +1,12 @@
 "use client";
 
-import { CheckSquare, FileText, Layers, LayoutGrid } from "lucide-react";
+import {
+  CheckSquare,
+  FileText,
+  History,
+  Layers,
+  LayoutGrid,
+} from "lucide-react";
 import { cn } from "cn";
 import { useWorkspaceUiStore } from "@/store/workspaceUiStore";
 
@@ -9,6 +15,7 @@ const TABS = [
   { id: "tasks", label: "Tasks", icon: CheckSquare },
   { id: "notes", label: "Notes", icon: FileText },
   { id: "builder", label: "Builder", icon: Layers },
+  { id: "snapshots", label: "Snapshots", icon: History },
 ];
 
 /**

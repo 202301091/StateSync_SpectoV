@@ -272,6 +272,19 @@ export async function restoreWorkspaceContext(userId, context) {
     };
   });
 
+  if (userId) {
+    for (const draft of sanitized.drafts?.noteDrafts || []) {
+      if (draft?.noteId) {
+        await saveLocalDraft(userId, workspaceId, "note", draft.noteId, {
+          title: draft.title,
+          content: draft.content,
+          updatedAt: draft.updatedAt || new Date().toISOString(),
+          isDirty: true,
+        });
+      }
+    }
+  }
+
   if (typeof window !== "undefined" && sanitized.uiState?.scrollPosition > 0) {
     setTimeout(() => {
       window.scrollTo({

@@ -284,22 +284,83 @@ export async function getLatestWorkspaceContextForUser(userId) {
   }, null);
 }
 
+export async function getCachedSnapshots(userId, workspaceId) {
+  if (!userId || !workspaceId) return [];
+  return safeRun(async (db) => {
+    const rows = await db.snapshots
+      .where("workspaceId")
+      .equals(workspaceId)
+      .toArray();
+    return rows
+      .filter((s) => s.userId === userId)
+      .sort((a, b) => (b.version || 0) - (a.version || 0));
+  }, []);
+}
+
+export async function cacheSnapshots(userId, workspaceId, snapshots = []) {
+  if (!userId || !workspaceId) return;
+  await safeRun(async (db) => {
+    const serverIds = new Set(snapshots.map((s) => s.id));
+    await db.transaction("rw", db.snapshots, async () => {
+      const existing = await db.snapshots
+        .where("workspaceId")
+        .equals(workspaceId)
+        .toArray();
+      const staleIds = existing
+        .filter((s) => s.userId === userId && !serverIds.has(s.id))
+        .map((s) => s.id);
+      if (staleIds.length > 0) {
+        await db.snapshots.bulkDelete(staleIds);
+      }
+      if (snapshots.length > 0) {
+        await db.snapshots.bulkPut(snapshots);
+      }
+    });
+  });
+}
+
+export async function upsertCachedSnapshot(snapshot) {
+  if (!snapshot?.id) return;
+  await safeRun((db) => db.snapshots.put(snapshot));
+}
+
+export async function deleteCachedSnapshot(snapshotId) {
+  if (!snapshotId) return;
+  await safeRun((db) => db.snapshots.delete(snapshotId));
+}
+
 export async function getLocalPersistenceSummary(userId) {
   if (!userId) {
-    return { workspaces: 0, tasks: 0, notes: 0, drafts: 0, contexts: 0 };
+    return {
+      workspaces: 0,
+      tasks: 0,
+      notes: 0,
+      drafts: 0,
+      contexts: 0,
+      snapshots: 0,
+    };
   }
   return safeRun(
     async (db) => {
-      const [workspaces, tasks, notes, drafts, contexts] = await Promise.all([
-        db.workspaces.where("userId").equals(userId).count(),
-        db.tasks.where("userId").equals(userId).count(),
-        db.notes.where("userId").equals(userId).count(),
-        db.drafts.where("userId").equals(userId).count(),
-        db.workspaceContexts.where("userId").equals(userId).count(),
-      ]);
-      return { workspaces, tasks, notes, drafts, contexts };
+      const [workspaces, tasks, notes, drafts, contexts, snapshots] =
+        await Promise.all([
+          db.workspaces.where("userId").equals(userId).count(),
+          db.tasks.where("userId").equals(userId).count(),
+          db.notes.where("userId").equals(userId).count(),
+          db.drafts.where("userId").equals(userId).count(),
+          db.workspaceContexts.where("userId").equals(userId).count(),
+          db.snapshots.where("userId").equals(userId).count(),
+        ]);
+      return { workspaces, tasks, notes, drafts, contexts, snapshots };
     },
-    { workspaces: 0, tasks: 0, notes: 0, drafts: 0, contexts: 0 }
+    {
+      workspaces: 0,
+      tasks: 0,
+      notes: 0,
+      drafts: 0,
+      contexts: 0,
+      snapshots: 0,
+    }
   );
 }
 
@@ -315,6 +376,7 @@ export async function clearUserLocalData(userId) {
       db.workspaceContexts,
       db.snapshots,
       db.pendingOperations,
+      db.conflicts,
       db.syncMeta,
       async () => {
         await db.workspaces.where("userId").equals(userId).delete();
@@ -324,6 +386,7 @@ export async function clearUserLocalData(userId) {
         await db.workspaceContexts.where("userId").equals(userId).delete();
         await db.snapshots.where("userId").equals(userId).delete();
         await db.pendingOperations.where("userId").equals(userId).delete();
+        await db.conflicts.where("userId").equals(userId).delete();
         await db.syncMeta.where("userId").equals(userId).delete();
       }
     );
